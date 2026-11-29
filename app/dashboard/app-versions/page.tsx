@@ -27,6 +27,7 @@ interface AppStat {
   admin?: number;
   legacy?: number;
   invalid?: number;
+  phone_only?: number;
   connections: number;
   legacyPercent: number;
 }
@@ -248,6 +249,7 @@ export default function AppVersionsPage() {
                   <th className="p-2 text-right">التطبيق</th>
                   <th className="p-2 text-right">بتوكن</th>
                   <th className="p-2 text-right">بلا توكن</th>
+                  <th className="p-2 text-right">توكن قديم (هاتف)</th>
                   <th className="p-2 text-right">توكن غير صالح</th>
                   <th className="p-2 text-right">المجموع</th>
                   <th className="p-2 text-right">نسبة بلا توكن</th>
@@ -259,6 +261,7 @@ export default function AppVersionsPage() {
                     <td className="p-2 font-medium">{APP_LABEL[s.app] ?? s.app}</td>
                     <td className="p-2 text-green-700">{(s.user ?? 0) + (s.admin ?? 0)}</td>
                     <td className="p-2">{s.legacy ?? 0}</td>
+                    <td className="p-2 text-amber-700">{s.phone_only ?? 0}</td>
                     <td className="p-2 text-amber-700">{s.invalid ?? 0}</td>
                     <td className="p-2">{s.connections}</td>
                     <td className="p-2">
