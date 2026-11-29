@@ -1,5 +1,5 @@
 import { Preferences } from "@capacitor/preferences";
-import { User } from "../../../../context/UserContext";
+import { User, getCurrentVille } from "../../../../context/UserContext";
 
 export async function GetOrdersPending(url: string, user: User) {
   try {
@@ -13,7 +13,7 @@ export async function GetOrdersPending(url: string, user: User) {
       },
       credentials: "include",
       body: JSON.stringify({
-        ville: user?.ville,
+        ville: getCurrentVille(),
         id: user?.id,
         status: "pending",
       }),

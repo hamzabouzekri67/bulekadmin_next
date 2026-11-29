@@ -6,12 +6,14 @@ import { StoreData } from "@/app/types/store";
 import { getDocStore, saveDocStore } from "./api/handle_offers";
 import { useUser } from "@/app/context/UserContext";
 import { useRouter } from "next/navigation";
+import OfferDuration, { durationError, isoToLocal, localToIso } from "./OfferDuration";
 
 export default function OffersPage() {
   const { user } = useUser();
   const [selectedRestaurantId, setSelectedRestaurantId] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [loadingRestaurants, setLoadingRestaurants] = useState(true);
+  const [storesError, setStoresError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const [hasFreeDelivery, setHasFreeDelivery] = useState(false);
@@ -28,6 +30,11 @@ export default function OffersPage() {
   const [deliveryResShare, setDeliveryResShare] = useState(100);
   const [deliveryPlatShare, setDeliveryPlatShare] = useState(0);
   const [maxFreeDeliveryDistance, setMaxFreeDeliveryDistance] = useState("");
+  // أطباق قسم العروض تُحسب في حد التوصيل المجاني؟ (افتراضياً لا)
+  const [offersCount, setOffersCount] = useState(false);
+  // مدة العروض (datetime-local؛ فارغ = دائم)
+  const [deliveryWin, setDeliveryWin] = useState({ start: "", end: "" });
+  const [discountWin, setDiscountWin] = useState({ start: "", end: "" });
 
   const router = useRouter();
 
@@ -36,12 +43,18 @@ export default function OffersPage() {
     const fetchStores = async () => {
       try {
         setLoadingRestaurants(true);
+        setStoresError(null);
         const data = await searchandFindStore(searchQuery, router);
-        if (!!data) {
+        if (Array.isArray(data)) {
           setStores(data);
+        } else {
+          setStores([]);
+          setStoresError("تعذّر تحميل المطاعم من الخادم · Échec du chargement des restaurants");
         }
       } catch (error) {
         console.error("Error fetching stores:", error);
+        setStores([]);
+        setStoresError("تعذّر الاتصال بالخادم · Impossible de joindre le serveur");
       } finally {
         setLoadingRestaurants(false);
       }
@@ -87,6 +100,15 @@ export default function OffersPage() {
       setMaxFreeDeliveryDistance(
         data.deliverySettings?.maxFreeDeliveryDistance ?? 0,
       );
+      setOffersCount(data.deliverySettings?.offersCountTowardFreeDelivery === true);
+      setDeliveryWin({
+        start: isoToLocal(data.deliverySettings?.startsAt),
+        end: isoToLocal(data.deliverySettings?.endsAt),
+      });
+      setDiscountWin({
+        start: isoToLocal(data.discountSettings?.startsAt),
+        end: isoToLocal(data.discountSettings?.endsAt),
+      });
 
       setRestaurantShare(
         data.discountSettings?.sponsoredBy?.restaurantShare ?? 100,
@@ -120,6 +142,14 @@ export default function OffersPage() {
       return;
     }
 
+    const winErr =
+      durationError(hasFreeDelivery, deliveryWin.start, deliveryWin.end) ??
+      durationError(hasOrderDiscount, discountWin.start, discountWin.end);
+    if (winErr) {
+      alert(winErr);
+      return;
+    }
+
     setIsSaving(true);
 
     const payload = {
@@ -137,6 +167,9 @@ export default function OffersPage() {
           restaurantShare: Number(deliveryResShare),
           platformShare: Number(deliveryPlatShare),
         },
+        offersCountTowardFreeDelivery: hasFreeDelivery ? offersCount : false,
+        startsAt: deliveryWin.end ? localToIso(deliveryWin.start) : null,
+        endsAt: localToIso(deliveryWin.end),
       },
       discountSettings: {
         hasOrderDiscount: hasOrderDiscount,
@@ -148,6 +181,8 @@ export default function OffersPage() {
           restaurantShare: Number(restaurantShare),
           platformShare: Number(platformShare),
         },
+        startsAt: discountWin.end ? localToIso(discountWin.start) : null,
+        endsAt: localToIso(discountWin.end),
       },
     };
 
@@ -249,10 +284,18 @@ export default function OffersPage() {
                       : "bg-gray-50 text-gray-700 hover:bg-gray-100"
                   }`}
                 >
-                  {store.nameEtabliss}
+                  <span className="flex items-center justify-between gap-2">
+                    <span>{store.nameEtabliss}</span>
+                    {store.status && store.status !== "completed" && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                        غير مفعّل
+                      </span>
+                    )}
+                  </span>
                 </button>
               ))}
-              {stores.length === 0 && (
+              {storesError && <p className="text-xs text-center text-red-600 py-4">{storesError}</p>}
+              {!storesError && stores.length === 0 && (
                 <p className="text-xs text-center text-gray-400 py-4">
                   لا توجد نتائج مطابقة
                 </p>
@@ -358,6 +401,30 @@ export default function OffersPage() {
                         </option>
                       </select>
                     </div>
+
+                    {/* 4. هل تُحسب أطباق العروض في الحد الأدنى؟ */}
+                    <label className="md:col-span-3 flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 p-3">
+                      <input
+                        type="checkbox"
+                        className="mt-1 accent-[#e91818]"
+                        checked={offersCount}
+                        onChange={(e) => setOffersCount(e.target.checked)}
+                      />
+                      <span className="text-sm">
+                        <span className="block font-semibold text-gray-800">
+                          العروض تُحسب في التوصيل المجاني · Les offres comptent pour la livraison gratuite
+                        </span>
+                        <span className="block text-xs text-gray-500">
+                          إن لم يُؤشَّر: أطباق قسم العروض لا تُحسب في الحد الأدنى (مثال: عرض بـ 2000 وحده لا يعطي توصيلاً مجانياً عند حد 1500).
+                        </span>
+                      </span>
+                    </label>
+
+                    <OfferDuration
+                      start={deliveryWin.start}
+                      end={deliveryWin.end}
+                      onChange={setDeliveryWin}
+                    />
                   </div>
                 )}
               </div>
@@ -467,6 +534,12 @@ export default function OffersPage() {
                         </option>
                       </select>
                     </div>
+
+                    <OfferDuration
+                      start={discountWin.start}
+                      end={discountWin.end}
+                      onChange={setDiscountWin}
+                    />
                   </div>
                 )}
               </div>

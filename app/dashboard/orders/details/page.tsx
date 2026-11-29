@@ -366,10 +366,10 @@ const OrderDetails = () => {
                 detailesOrders?.postionsClient?.coordinates ? (
                 <span>
                   {getDistanceKm(
-                    detailesOrders.restaurantId.postionsEtabliss.coordinates[0],
-                    detailesOrders.postionsClient.coordinates[0],
                     detailesOrders.restaurantId.postionsEtabliss.coordinates[1],
                     detailesOrders.postionsClient.coordinates[1],
+                    detailesOrders.restaurantId.postionsEtabliss.coordinates[0],
+                    detailesOrders.postionsClient.coordinates[0],
                   )}{" "}
                 </span>
               ) : (

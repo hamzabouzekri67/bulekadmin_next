@@ -39,6 +39,9 @@ export async function saveDocStore(
       freeDeliveryMinAmount: number;
       maxFreeDeliveryDistance: number;
       sponsoredBy: { restaurantShare: number; platformShare: number };
+      offersCountTowardFreeDelivery?: boolean;
+      startsAt?: string | null;
+      endsAt?: string | null;
     };
     discountSettings: {
       hasOrderDiscount: boolean;
@@ -46,6 +49,8 @@ export async function saveDocStore(
       discountType: string;
       discountValue: number;
       sponsoredBy: { restaurantShare: number; platformShare: number };
+      startsAt?: string | null;
+      endsAt?: string | null;
     };
   },
 ) {
@@ -66,6 +71,8 @@ export async function saveDocStore(
 
     if (detailes.status) {
       return detailes.result;
+    } else if (detailes.message === "INVALID_OFFER_DATES") {
+      alert("تواريخ العرض غير صالحة: النهاية في المستقبل (سنة كحد أقصى) والبداية قبلها");
     } else {
       alert("verify connections");
     }

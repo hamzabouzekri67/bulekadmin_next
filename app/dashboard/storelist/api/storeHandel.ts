@@ -1,4 +1,4 @@
-import { User } from "@/app/context/UserContext";
+import { User, getCurrentVille } from "@/app/context/UserContext";
 import { StoreData, Workday } from "@/app/types/store";
 import { Preferences } from "@capacitor/preferences";
 import { useRouter } from "next/navigation";
@@ -27,7 +27,7 @@ export async function GetStoreList(
         Authorization: `Bearer ${token}`,
       },
       //credentials: "include",
-      body: JSON.stringify({ ville: user?.ville, status: activeTab }),
+      body: JSON.stringify({ ville: getCurrentVille(), status: activeTab }),
     });
     if (res.ok) {
       const detailes = await res.json();

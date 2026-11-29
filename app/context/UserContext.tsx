@@ -34,7 +34,51 @@ export type User = {
   notificationPrefs?: Record<string, boolean>;
   /** لغة اللوحة */
   uiLang?: "ar" | "fr";
+  /** المناطق الفعّالة (الأساسية + الإضافية/المؤقتة غير المنتهية) — web_backend service/admin_scope.ts */
+  regions?: AdminRegion[];
+  /** كل المناطق (سوبر أدمين أو صلاحية «كل المناطق») */
+  allRegions?: boolean;
+  /** أسماء كل المناطق (لمن allRegions) */
+  allVilles?: string[];
 };
+
+export type AdminRegion = {
+  ville: string;
+  country: string;
+  primary: boolean;
+  /** ISO؛ null = دائمة */
+  expiresAt: string | null;
+};
+
+/** "" = كل المناطق (لمن allRegions فقط) */
+export const ALL_REGIONS = "";
+const REGION_KEY = "bulek_admin_ville";
+
+// للدوال خارج React (ملفات api/*): المنطقة المختارة حالياً
+let currentVilleRef = "";
+/** المنطقة المختارة ("" = كل المناطق). يرسلها كل طلب يحتاج منطقة؛ الخادم يتحقق أنها مسموحة */
+export const getCurrentVille = () => currentVilleRef;
+
+/** المناطق التي يستطيع الأدمين اختيارها في المحوّل */
+export function selectableVilles(u: User | null): string[] {
+  if (!u) return [];
+  if (u.allRegions) {
+    const list = u.allVilles?.length ? u.allVilles : (u.regions ?? []).map((r) => r.ville);
+    return [...new Set([u.ville, ...list].filter(Boolean))];
+  }
+  const list = (u.regions ?? []).map((r) => r.ville);
+  return list.length ? list : u.ville ? [u.ville] : [];
+}
+
+/** المنطقة المختارة صالحة؟ وإلا: كل المناطق لمن allRegions، أو المنطقة الأساسية */
+function validVille(u: User | null, wanted: string | null): string {
+  if (!u) return "";
+  const list = selectableVilles(u);
+  if (wanted === ALL_REGIONS && u.allRegions) return ALL_REGIONS;
+  const hit = list.find((v) => v.toLowerCase() === String(wanted ?? "").toLowerCase());
+  if (hit) return hit;
+  return u.allRegions ? ALL_REGIONS : u.ville;
+}
 
 type UserContextType = {
   user: User | null;
@@ -42,6 +86,9 @@ type UserContextType = {
   loading: boolean;
   refreshUser: (silent?: boolean) => Promise<void>;
   logout: () => Promise<void>; // إضافة دالة logout للنوع
+  /** المنطقة التي تعمل عليها اللوحة الآن ("" = كل المناطق) — يرسلها كل طلب، والخادم يتحقق منها */
+  currentVille: string;
+  setCurrentVille: (ville: string) => void;
 };
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
@@ -53,7 +100,31 @@ const LOGOUT_API = "/auth/logout";
 export const UserProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [currentVille, setVilleState] = useState<string>("");
   const router = useRouter();
+
+  // عند كل تحديث للحساب (كل دقيقتين): المنطقة المختارة ما زالت مسموحة؟ (منطقة مؤقتة انتهت → الأساسية)
+  useEffect(() => {
+    if (!user) return;
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(REGION_KEY);
+    } catch {}
+    setVilleState((cur) => {
+      const v = validVille(user, saved ?? cur ?? null);
+      currentVilleRef = v;
+      return v;
+    });
+  }, [user]);
+
+  const setCurrentVille = (ville: string) => {
+    const v = validVille(user, ville);
+    try {
+      localStorage.setItem(REGION_KEY, v);
+    } catch {}
+    currentVilleRef = v;
+    setVilleState(v);
+  };
 
   /** silent: فحص دوري في الخلفية (بلا شاشة تحميل، ولا يمسح المستخدم عند انقطاع الشبكة) */
   const refreshUser = async (silent = false) => {
@@ -104,6 +175,12 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
 
           return;
         }
+        // المنطقة جاهزة قبل أول طلب للصفحات (تأثيرات الأبناء تعمل قبل تأثير هذا المزوّد)
+        try {
+          currentVilleRef = validVille(data.result, localStorage.getItem(REGION_KEY));
+        } catch {
+          currentVilleRef = validVille(data.result, null);
+        }
         setUser(data.result);
       } else {
         if (!silent) setUser(null);
@@ -150,7 +227,7 @@ export const UserProvider = ({ children }: { children: ReactNode }) => {
 
   return (
     <UserContext.Provider
-      value={{ user, setUser, loading, refreshUser, logout }}
+      value={{ user, setUser, loading, refreshUser, logout, currentVille, setCurrentVille }}
     >
       {children}
     </UserContext.Provider>
@@ -161,4 +238,16 @@ export const useUser = () => {
   const context = useContext(UserContext);
   if (!context) throw new Error("useUser must be used within UserProvider");
   return context;
+};
+
+/** المنطقة الحالية + المحوّل */
+export const useRegion = () => {
+  const { user, currentVille, setCurrentVille } = useUser();
+  return {
+    currentVille,
+    setCurrentVille,
+    villes: selectableVilles(user),
+    regions: user?.regions ?? [],
+    allRegions: !!user?.allRegions,
+  };
 };

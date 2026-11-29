@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Ban, CheckCircle2, KeyRound, Loader2, Mail, Search, ShieldCheck, UserPlus, Users, X } from "lucide-react";
+import { Ban, CheckCircle2, Globe2, KeyRound, Loader2, Mail, MapPin, Plus, Search, ShieldCheck, Trash2, UserPlus, Users, X } from "lucide-react";
 import { useUser } from "@/app/context/UserContext";
 import { useI18n } from "@/app/context/I18nContext";
 import { dashPost, errText } from "@/lib/dashApi";
@@ -21,6 +21,14 @@ interface AdminRow {
   emailVerified: boolean;
   suspendedAt: string | null;
   suspendReason: string | null;
+  regionAccess?: { all: boolean; extra: RegionGrant[] };
+}
+interface RegionGrant {
+  ville: string;
+  country: string;
+  /** ISO؛ null = دائمة */
+  expiresAt: string | null;
+  note: string;
 }
 interface Regions {
   countries: { country: string; currency: string; villes: string[] }[];
@@ -142,10 +150,190 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
   );
 }
 
+/** تاريخ ISO → قيمة حقل datetime-local (بتوقيت الجهاز) */
+const toLocalInput = (iso: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const isExpired = (g: RegionGrant) => !!g.expiresAt && new Date(g.expiresAt).getTime() <= Date.now();
+
+/** مناطق الأدمين: كل المناطق، أو مناطق إضافية دائمة / مؤقتة (web_backend /dash/setAdminRegions) */
+function RegionsModal({ a, onClose, onSaved }: { a: AdminRow; onClose: () => void; onSaved: () => void }) {
+  const { lang } = useI18n();
+  const ar = lang === "ar";
+  const [reg, setReg] = useState<Regions | null>(null);
+  const [all, setAll] = useState(!!a.regionAccess?.all);
+  // المنتهية لا تُعرض (الخادم يتجاهلها) — الحفظ يحذفها
+  const [list, setList] = useState<RegionGrant[]>((a.regionAccess?.extra ?? []).filter((g) => !isExpired(g)));
+  const [pick, setPick] = useState({ country: a.country, ville: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    dashPost<Regions>("/dash/adminRegions").then((r) => {
+      if (r?.status && r.result) setReg(r.result);
+    });
+  }, []);
+  const taken = (v: string) =>
+    v.toLowerCase() === a.ville.toLowerCase() || list.some((g) => g.ville.toLowerCase() === v.toLowerCase());
+  const villes = (reg?.countries.find((c) => c.country === pick.country)?.villes ?? []).filter((v) => !taken(v));
+
+  function add() {
+    const ville = pick.ville || villes[0];
+    if (!ville) return;
+    setList([...list, { ville, country: pick.country, expiresAt: null, note: "" }]);
+    setPick({ ...pick, ville: "" });
+  }
+  const update = (i: number, g: Partial<RegionGrant>) => setList(list.map((x, k) => (k === i ? { ...x, ...g } : x)));
+
+  async function save() {
+    setBusy(true);
+    setErr(null);
+    const r = await dashPost("/dash/setAdminRegions", {
+      id: a.id,
+      all,
+      extra: list.map((g) => ({ ville: g.ville, country: g.country, expiresAt: g.expiresAt, note: g.note })),
+    });
+    setBusy(false);
+    if (r?.status) onSaved();
+    else setErr(errText(r));
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div
+        className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            <MapPin size={20} className="text-[#e91818]" /> {ar ? "مناطق" : "Régions de"} {a.userName}
+          </h2>
+          <button onClick={onClose} className="rounded-full p-1 hover:bg-gray-100">
+            <X size={18} />
+          </button>
+        </div>
+
+        <p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-600">
+          {ar ? "المنطقة الأساسية:" : "Région principale :"} <b>{a.ville}</b>
+        </p>
+
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 p-3">
+          <input type="checkbox" className="mt-1 accent-[#e91818]" checked={all} onChange={(e) => setAll(e.target.checked)} />
+          <span className="text-sm">
+            <span className="flex items-center gap-1 font-bold">
+              <Globe2 size={15} /> {ar ? "كل المناطق" : "Toutes les régions"}
+            </span>
+            <span className="text-xs text-gray-500">
+              {ar ? "مدير عمليات: يرى ويعمل على كل المناطق" : "Responsable des opérations : voit et gère toutes les régions"}
+            </span>
+          </span>
+        </label>
+
+        {!all && (
+          <div className="space-y-3">
+            <p className="text-sm font-bold text-gray-800">{ar ? "مناطق إضافية" : "Régions supplémentaires"}</p>
+            {!list.length && <p className="text-xs text-gray-400">{ar ? "لا توجد مناطق إضافية" : "Aucune région supplémentaire"}</p>}
+            {list.map((g, i) => (
+              <div key={g.ville} className="space-y-2 rounded-xl border border-gray-200 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-gray-900">{g.ville}</span>
+                  <button
+                    onClick={() => setList(list.filter((_, k) => k !== i))}
+                    className="rounded-lg p-1 text-red-600 hover:bg-red-50"
+                    title={ar ? "حذف" : "Retirer"}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <label className="flex items-center gap-1">
+                    <input type="radio" checked={!g.expiresAt} onChange={() => update(i, { expiresAt: null })} />
+                    {ar ? "دائمة" : "Permanente"}
+                  </label>
+                  <label className="flex items-center gap-1">
+                    <input
+                      type="radio"
+                      checked={!!g.expiresAt}
+                      onChange={() => update(i, { expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString() })}
+                    />
+                    {ar ? "مؤقتة حتى" : "Temporaire jusqu’au"}
+                  </label>
+                  {g.expiresAt && (
+                    <input
+                      type="datetime-local"
+                      className="rounded-lg border border-gray-200 px-2 py-1 text-sm"
+                      value={toLocalInput(g.expiresAt)}
+                      onChange={(e) => e.target.value && update(i, { expiresAt: new Date(e.target.value).toISOString() })}
+                    />
+                  )}
+                </div>
+                <input
+                  className={input}
+                  maxLength={200}
+                  placeholder={ar ? "ملاحظة (مثلاً: تعويض أدمين في عطلة)" : "Note (ex. : remplacement pendant un congé)"}
+                  value={g.note}
+                  onChange={(e) => update(i, { note: e.target.value })}
+                />
+              </div>
+            ))}
+
+            <div className="flex flex-wrap items-end gap-2 rounded-xl bg-gray-50 p-3">
+              <select
+                className={`${input} w-auto`}
+                value={pick.country}
+                onChange={(e) => setPick({ country: e.target.value, ville: "" })}
+              >
+                {reg?.countries.map((c) => (
+                  <option key={c.country} value={c.country}>
+                    {c.country}
+                  </option>
+                ))}
+              </select>
+              <select
+                className={`${input} w-auto flex-1`}
+                value={pick.ville || villes[0] || ""}
+                onChange={(e) => setPick({ ...pick, ville: e.target.value })}
+              >
+                {villes.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={add}
+                disabled={!villes.length}
+                className="inline-flex items-center gap-1 rounded-xl bg-gray-900 px-3 py-2 text-sm font-bold text-white disabled:opacity-40"
+              >
+                <Plus size={15} /> {ar ? "إضافة" : "Ajouter"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {err && <p className="text-sm text-red-600">{err}</p>}
+        <button
+          onClick={save}
+          disabled={busy}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#e91818] py-2.5 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-40"
+        >
+          {busy && <Loader2 size={16} className="animate-spin" />} {ar ? "حفظ — يسري فوراً" : "Enregistrer — effet immédiat"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Row({ a, isMe, onChanged }: { a: AdminRow; isMe: boolean; onChanged: () => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [regions, setRegions] = useState(false);
+  const extra = (a.regionAccess?.extra ?? []).filter((g) => !isExpired(g));
+  const canRegions = a.role !== "super_admin" && a.role !== "store_owner";
 
   async function setStatus(status: "active" | "suspended") {
     let reason: string | null = "";
@@ -181,6 +369,19 @@ function Row({ a, isMe, onChanged }: { a: AdminRow; isMe: boolean; onChanged: ()
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-gray-500">
           <span>{a.ville}</span>
+          {a.regionAccess?.all && (
+            <span className="rounded-full bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">
+              {lang === "ar" ? "كل المناطق" : "Toutes les régions"}
+            </span>
+          )}
+          {!a.regionAccess?.all &&
+            extra.map((g) => (
+              <span key={g.ville} className="rounded-full bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">
+                + {g.ville}
+                {g.expiresAt &&
+                  ` ⏱ ${new Date(g.expiresAt).toLocaleDateString(lang === "ar" ? "ar-DZ" : "fr-FR", { day: "2-digit", month: "2-digit" })}`}
+              </span>
+            ))}
           {a.email && a.emailVerified ? (
             <span className="inline-flex items-center gap-1 text-green-700">
               <Mail size={12} /> {a.email}
@@ -194,6 +395,15 @@ function Row({ a, isMe, onChanged }: { a: AdminRow; isMe: boolean; onChanged: ()
       </div>
       {!isMe && (
         <div className="flex flex-wrap gap-2">
+          {canRegions && (
+            <button
+              onClick={() => setRegions(true)}
+              disabled={busy}
+              className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+            >
+              <MapPin size={14} /> {lang === "ar" ? "المناطق" : "Régions"}
+            </button>
+          )}
           <button
             onClick={tempPassword}
             disabled={busy}
@@ -219,6 +429,17 @@ function Row({ a, isMe, onChanged }: { a: AdminRow; isMe: boolean; onChanged: ()
             </button>
           )}
         </div>
+      )}
+      {regions && (
+        <RegionsModal
+          a={a}
+          onClose={() => setRegions(false)}
+          onSaved={() => {
+            setRegions(false);
+            setMsg({ ok: true, text: t("common.saved") });
+            onChanged();
+          }}
+        />
       )}
     </div>
   );

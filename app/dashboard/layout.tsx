@@ -13,7 +13,7 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { user } = useUser();
+  const { user, currentVille } = useUser();
   const { lang } = useI18n();
   const pathname = usePathname();
   const router = useRouter();
@@ -31,7 +31,8 @@ export default function DashboardLayout({
 
   return (
     <SocketProvider>
-      <OrdersProvider>
+      {/* تغيير المنطقة: قوائم الطلبيات وكل الصفحات تُعاد من جديد للمنطقة المختارة (socket يبقى متصلاً) */}
+      <OrdersProvider key={currentVille || "all"}>
         <div className="min-h-screen bg-gray-50 flex">
           <div className="flex-1 flex flex-col min-w-0 md:ml-64">
             {/* الـ AppBar العلوي */}

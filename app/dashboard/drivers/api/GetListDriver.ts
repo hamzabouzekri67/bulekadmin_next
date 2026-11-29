@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
-import { User } from "@/app/context/UserContext";
+import { User, getCurrentVille } from "@/app/context/UserContext";
 import { DriverData } from "@/app/types/Drivers";
 import { Preferences } from "@capacitor/preferences";
 import { useRouter } from "next/navigation";
@@ -28,7 +28,7 @@ export async function GetDriverList(
       body: JSON.stringify({
         page: 1,
         limit: 10,
-        ville: user?.ville,
+        ville: getCurrentVille(),
         status: status,
       }),
     });

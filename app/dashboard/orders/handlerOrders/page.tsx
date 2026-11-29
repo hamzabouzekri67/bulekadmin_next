@@ -153,10 +153,10 @@ export default function Detailes() {
                     {order.distance !== undefined && order.distance !== null
                       ? `${order.distance.toFixed()} m`
                       : getDistanceKm(
-                          order.restaurantId.postionsEtabliss.coordinates[0],
-                          order.postionsClient.coordinates[0],
                           order.restaurantId.postionsEtabliss.coordinates[1],
                           order.postionsClient.coordinates[1],
+                          order.restaurantId.postionsEtabliss.coordinates[0],
+                          order.postionsClient.coordinates[0],
                         )}
                   </span>
                 </div>

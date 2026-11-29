@@ -41,6 +41,12 @@ export const ACCOUNT_ERRORS: Record<string, string> = {
   NOT_FOUND: "Compte introuvable · الحساب غير موجود",
   FORBIDDEN: "Réservé au super administrateur · للمسؤول الأعلى فقط",
   NOTHING_TO_SAVE: "Rien à enregistrer",
+  REGION_FORBIDDEN: "Vous n'avez pas accès à cette région · ليست لديك صلاحية على هذه المنطقة",
+  INVALID_REGIONS: "Liste de régions invalide · قائمة مناطق غير صالحة",
+  TOO_MANY_REGIONS: "Trop de régions (30 max) · مناطق كثيرة (30 كحد أقصى)",
+  DUPLICATE_VILLE: "Région en double · منطقة مكررة",
+  INVALID_EXPIRY: "Date de fin invalide (dans 1 an max) · تاريخ انتهاء غير صالح (سنة كحد أقصى)",
+  SUPER_ADMIN_ALL_REGIONS: "Le super administrateur a déjà toutes les régions · المسؤول الأعلى لديه كل المناطق",
 };
 
 export const errText = (r: DashRes<unknown> | null) =>

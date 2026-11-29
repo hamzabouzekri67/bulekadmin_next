@@ -2,7 +2,7 @@
 "use client";
 
 import { Dispatch, SetStateAction, useEffect, useRef, useState } from "react";
-import { useUser, User } from "../../../context/UserContext";
+import { useUser, User, getCurrentVille } from "../../../context/UserContext";
 import { Order } from "../../../types/Orders";
 import { useOrders } from "../../../context/UserOrdersContext";
 import { useSocket } from "../../../hooks/useSocket";
@@ -203,7 +203,8 @@ export async function GET(url: string, user: User) {
       },
       // credentials: "include",
 
-      body: JSON.stringify({ ville: user?.ville, id: user?.id ,role:user.role}),
+      // id/role يأخذهما الخادم من التوكن؛ المنطقة = المختارة في المحوّل
+      body: JSON.stringify({ ville: getCurrentVille(), id: user?.id }),
     });
     if (res.ok) {
       return await res.json();

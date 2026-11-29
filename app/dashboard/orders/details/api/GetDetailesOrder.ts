@@ -1,4 +1,4 @@
-import { User } from "@/app/context/UserContext";
+import { User, getCurrentVille } from "@/app/context/UserContext";
 import { Order, Driver } from "@/app/types/Orders";
 import { Preferences } from "@capacitor/preferences";
 
@@ -27,7 +27,7 @@ export async function GetOrdersPending(
       },
       //   credentials: "include",
       body: JSON.stringify({
-        ville: user?.ville,
+        ville: getCurrentVille(),
         id: user?.id,
         orderId: orderId,
       }),

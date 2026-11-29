@@ -1,4 +1,4 @@
-import { User } from "@/app/context/UserContext";
+import { User, getCurrentVille } from "@/app/context/UserContext";
 import { Preferences } from "@capacitor/preferences";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -20,7 +20,7 @@ export async function fetchPending(user: User | null) {
       },
       credentials: "include",
       body: JSON.stringify({
-        ville: user?.ville,
+        ville: getCurrentVille(),
         role: user?.role,
       }),
     });
@@ -43,6 +43,8 @@ export async function AcceptedAllProducts() {
         Authorization: `Bearer ${token}`,
       },
       credentials: "include",
+      // «قبول الكل» في المنطقة المختارة فقط (الخادم يتحقق)
+      body: JSON.stringify({ ville: getCurrentVille() }),
     });
     if (res.ok) {
       return await res.json();

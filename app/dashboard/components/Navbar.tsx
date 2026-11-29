@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useUser } from "../../context/UserContext";
+import RegionSwitcher from "./RegionSwitcher";
 import { useI18n } from "../../context/I18nContext";
 import { useRouter } from "next/navigation";
 import { usePathname } from "next/navigation";
@@ -33,6 +34,9 @@ import {
   Zap,
   Trophy,
   Radar,
+  Smartphone,
+  FileSpreadsheet,
+  SlidersHorizontal,
   ShieldAlert,
   UserCircle2,
   UserX,
@@ -152,6 +156,12 @@ export default function AppBar() {
       roles: ["admin", "super_admin"],
     },
     {
+      href: "/dashboard/menu-import",
+      label: t("nav.menuImport"),
+      icon: <FileSpreadsheet size={20} />,
+      roles: ["admin", "super_admin"],
+    },
+    {
       href: "/dashboard/offers",
       label: t("nav.offers"),
       icon: <Percent size={20} />,
@@ -245,6 +255,18 @@ export default function AppBar() {
       href: "/dashboard/driver-rewards",
       label: t("nav.driverRewards"),
       icon: <Trophy size={20} />,
+      roles: ["super_admin"],
+    },
+    {
+      href: "/dashboard/app-versions",
+      label: t("nav.appVersions"),
+      icon: <Smartphone size={20} />,
+      roles: ["super_admin"],
+    },
+    {
+      href: "/dashboard/region-settings",
+      label: t("nav.regionSettings"),
+      icon: <SlidersHorizontal size={20} />,
       roles: ["super_admin"],
     },
     {
@@ -377,6 +399,8 @@ export default function AppBar() {
                 </div>
               </div>
             )}
+            {/* المنطقة المختارة (لمن له أكثر من منطقة) */}
+            <RegionSwitcher />
           </div>
         </div>
 

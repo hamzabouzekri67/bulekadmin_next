@@ -1,5 +1,5 @@
 import { Preferences } from "@capacitor/preferences";
-import { User } from "../../../../context/UserContext";
+import { User, getCurrentVille } from "../../../../context/UserContext";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 const HISTORY_ORDER = process.env.NEXT_PUBLIC_HISTORY_ORDER;
@@ -19,7 +19,7 @@ export async function GetOrdersHistory(user: User) {
       body: JSON.stringify({
         id: user?.id,
         role: user.role,
-        ville: user.ville,
+        ville: getCurrentVille(),
       }),
     });
     if (res.ok) {
