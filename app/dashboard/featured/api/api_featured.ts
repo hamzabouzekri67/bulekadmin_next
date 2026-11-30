@@ -41,8 +41,9 @@ export async function searchandFindStore(
   }
 }
 
-export async function findProductsFauterd(clientId: string) {
-  const url = `${API_URL}${FIND_PRODUCT_FEATURED}?id=${encodeURIComponent(clientId)}`;
+/** allProducts = كل المنتجات حتى بلا صورة (اختيار منتج الهدية في home-ads) */
+export async function findProductsFauterd(clientId: string, allProducts = false) {
+  const url = `${API_URL}${FIND_PRODUCT_FEATURED}?id=${encodeURIComponent(clientId)}${allProducts ? "&all=1" : ""}`;
 
   const { value: token } = await Preferences.get({ key: "token" });
 

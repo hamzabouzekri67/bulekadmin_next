@@ -8,8 +8,12 @@ export type L10n = Record<Lang, string>;
  */
 /** تخفيض حقيقي مؤقت على منتج (طوال فترة الإعلان) */
 export interface ItemDiscount {
-  /** bogo = "1 acheté = 1 offert" */
-  type: "percentage" | "fixed" | "bogo";
+  /**
+   * bogo = "1 acheté = 1 offert"
+   * gift = اشترِ هذا المنتج → منتج آخر (giftProductId) مجاناً
+   * cashback = رصيد في محفظة الزبون بعد التسليم
+   */
+  type: "percentage" | "fixed" | "bogo" | "gift" | "cashback";
   value: number;
   /** نسبة ما يتحمله المطعم 0-100؛ الباقي على التطبيق */
   restaurantShare: number;
@@ -17,6 +21,13 @@ export interface ItemDiscount {
   buyQty?: number;
   freeQty?: number;
   maxFree?: number;
+  /** gift: المنتج الهدية (من نفس المتجر) — giftQty لكل buyQty، بحد maxFree */
+  giftProductId?: string;
+  giftTitle?: string;
+  giftQty?: number;
+  /** cashback: نسبة أو مبلغ لكل وحدة، بحد maxPerOrder (0 = بلا حد) */
+  cashbackType?: "percentage" | "fixed";
+  maxPerOrder?: number;
 }
 
 export type AdTarget = "offers" | "store";

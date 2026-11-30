@@ -152,6 +152,8 @@ export default function HomeAdsPage() {
   const [loadingStores, setLoadingStores] = useState(false);
   const [activeStore, setActiveStore] = useState<StoreData | null>(null);
   const [products, setProducts] = useState<StoreProduct[]>([]);
+  // كل منتجات المتجر المفتوح (حتى بلا صورة) — لاختيار منتج الهدية
+  const [giftProducts, setGiftProducts] = useState<StoreProduct[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
 
   // القسم الذي تُضاف إليه المنتجات المختارة
@@ -213,7 +215,12 @@ export default function HomeAdsPage() {
   const openStore = async (store: StoreData) => {
     setActiveStore(store);
     setProducts([]);
+    setGiftProducts([]);
     setLoadingProducts(true);
+    // الهدية يمكن أن تكون منتجاً بلا صورة (مشروب، صلصة…)
+    findProductsFauterd(store.clientId, true)
+      .then((all) => setGiftProducts(Array.isArray(all) ? (all as StoreProduct[]).filter((p) => p.status === "public") : []))
+      .catch(() => setGiftProducts([]));
     try {
       const data = await findProductsFauterd(store.clientId);
       // المنتجات المتاحة (public) فقط — الخادم يفلتر أيضاً ويرفض غيرها عند الحفظ
@@ -260,6 +267,19 @@ export default function HomeAdsPage() {
       return { ...f, sections };
     });
     setActiveSection(j);
+  };
+
+  /** منتجات المتجر نفسه لاختيار الهدية: المتجر المفتوح في المنتقي + منتجات الإعلان من نفس المتجر */
+  const giftOptionsFor = (storeId?: string, exclude?: string | null) => {
+    const map = new Map<string, { _id: string; title: string; price?: string }>();
+    if (storeId && activeStore && String(activeStore._id) === String(storeId))
+      for (const p of giftProducts.length ? giftProducts : products) map.set(p._id, { _id: p._id, title: p.title, price: p.price });
+    for (const sec of form.sections ?? [])
+      for (const x of sec.items)
+        if (x.kind !== "custom" && x.productId && String(x.storeId) === String(storeId))
+          map.set(String(x.productId), { _id: String(x.productId), title: x.title ?? "", price: x.price });
+    if (exclude) map.delete(String(exclude));
+    return [...map.values()];
   };
 
   const isSelected = (id: string) => (current?.items ?? []).some((it) => it.kind !== "custom" && it.productId === id);
@@ -412,14 +432,18 @@ export default function HomeAdsPage() {
           it.discount &&
           ((it.discount.type === "bogo"
             ? !((it.discount.buyQty ?? 1) >= 1 && (it.discount.freeQty ?? 1) >= 1 && (it.discount.maxFree ?? 2) >= 1)
-            : !(it.discount.value > 0) || (it.discount.type === "percentage" && it.discount.value > 90)) ||
+            : it.discount.type === "gift"
+              ? !it.discount.giftProductId
+              : it.discount.type === "cashback"
+                ? !(it.discount.value > 0) || (it.discount.cashbackType !== "fixed" && it.discount.value > 50)
+                : !(it.discount.value > 0) || (it.discount.type === "percentage" && it.discount.value > 90)) ||
             it.discount.restaurantShare < 0 ||
             it.discount.restaurantShare > 100),
       );
     if (badDiscount) {
       setNotice({
         ok: false,
-        text: `تخفيض غير صالح على "${badDiscount.title}" (النسبة 1-90%، حصة المطعم 0-100%، أعداد العرض 1 أو أكثر)`,
+        text: `تخفيض غير صالح على "${badDiscount.title}" (النسبة 1-90%، كاش باك حتى 50%، اختر منتج الهدية، حصة المطعم 0-100%)`,
       });
       return;
     }
@@ -867,6 +891,7 @@ export default function HomeAdsPage() {
                         <p className="text-xs text-gray-500">تخفيض القسم كاملاً</p>
                         <DiscountEditor
                           value={s.discount ?? null}
+                          giftOptions={giftOptionsFor(s.items.find((x) => x.kind !== "custom")?.storeId)}
                           onChange={(discount) => updateSection(si, (x) => ({ ...x, discount }))}
                         />
                       </div>
@@ -928,6 +953,7 @@ export default function HomeAdsPage() {
                                 <DiscountEditor
                                   value={it.discount ?? null}
                                   price={it.price}
+                                  giftOptions={giftOptionsFor(it.storeId, it.productId)}
                                   // عرض السعر المتوقع بتخفيض القسم إن لم يكن للمنتج تخفيض خاص
                                   inherited={it.discount ? null : (s.discount ?? null)}
                                   onChange={(discount) => updateItem(si, i, { discount })}
@@ -1287,6 +1313,165 @@ function AdPreview(props: {
 }
 
 /**
+ * 🎁 هدية: اشترِ هذا المنتج → منتج آخر من نفس المتجر مجاناً (الزبون يضيفه للسلة ويُخصم سعره).
+ * 💰 كاش باك: لا تخفيض عند الدفع؛ رصيد في محفظة الزبون بعد التسليم.
+ * يعملان مع نسخة التطبيق الحالية (الخصم يظهر في الدفع، والكاش باك في «ستربح»).
+ */
+function SpecialOfferEditor({
+  value,
+  price,
+  giftOptions,
+  onChange,
+}: {
+  value: ItemDiscount;
+  price: number;
+  giftOptions: { _id: string; title: string; price?: string }[];
+  onChange: (d: ItemDiscount | null) => void;
+}) {
+  const int = (v: string, def: number) => Math.max(1, Math.floor(Number(v) || def));
+  const isGift = value.type === "gift";
+  const gift = giftOptions.find((g) => g._id === value.giftProductId);
+  const giftPrice = parseFloat(String(gift?.price ?? "").replace(/,/g, "")) || 0;
+  const cbUnit =
+    value.type === "cashback" && price > 0
+      ? Math.min(price, Math.round(value.cashbackType === "fixed" ? value.value : (price * value.value) / 100))
+      : 0;
+  const switchTo = (type: ItemDiscount["type"]) => {
+    if (type === value.type) return;
+    if (type === "gift") onChange({ type, value: 0, buyQty: 1, giftQty: 1, maxFree: 1, restaurantShare: 100 });
+    else if (type === "cashback") onChange({ type, value: 10, cashbackType: "percentage", maxPerOrder: 0, restaurantShare: 0 });
+    else onChange({ type, value: 10, restaurantShare: value.restaurantShare });
+  };
+  const num = "rounded border border-amber-200 bg-white px-1 py-0.5";
+
+  return (
+    <div className={`mt-1.5 rounded p-1.5 space-y-1 text-[11px] ${isGift ? "bg-pink-50" : "bg-amber-50"}`}>
+      <div className="flex gap-1">
+        <select className="flex-1 rounded border border-amber-200 bg-white px-1 py-0.5" value={value.type} onChange={(e) => switchTo(e.target.value as ItemDiscount["type"])}>
+          <option value="percentage">%</option>
+          <option value="fixed">مبلغ</option>
+          <option value="bogo">1 acheté = 1 offert</option>
+          <option value="gift">🎁 هدية منتج آخر</option>
+          <option value="cashback">💰 كاش باك</option>
+        </select>
+        <button type="button" title="إزالة" onClick={() => onChange(null)} className="px-1 text-red-600">
+          ✕
+        </button>
+      </div>
+
+      {isGift ? (
+        <>
+          <label className="block">
+            <span className="text-gray-600">المنتج الهدية (نفس المتجر)</span>
+            <select
+              className="mt-0.5 w-full rounded border border-pink-200 bg-white px-1 py-0.5"
+              value={value.giftProductId ?? ""}
+              onChange={(e) => {
+                const g = giftOptions.find((x) => x._id === e.target.value);
+                onChange({ ...value, giftProductId: e.target.value || undefined, giftTitle: g?.title ?? "" });
+              }}
+            >
+              <option value="">— اختر —</option>
+              {value.giftProductId && !gift && <option value={value.giftProductId}>{value.giftTitle || value.giftProductId}</option>}
+              {giftOptions.map((g) => (
+                <option key={g._id} value={g._id}>
+                  {g.title}
+                  {g.price ? ` (${g.price})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          {giftOptions.length === 0 && <p className="text-pink-700">افتح المتجر في «اختيار المنتجات» لعرض منتجاته</p>}
+          <label className="flex items-center justify-between gap-1">
+            <span className="text-gray-600">لكل</span>
+            <input type="number" min={1} className={`w-12 ${num}`} value={value.buyQty ?? 1} onChange={(e) => onChange({ ...value, buyQty: int(e.target.value, 1) })} />
+          </label>
+          <label className="flex items-center justify-between gap-1">
+            <span className="text-gray-600">هدية مجانية</span>
+            <input type="number" min={1} className={`w-12 ${num}`} value={value.giftQty ?? 1} onChange={(e) => onChange({ ...value, giftQty: int(e.target.value, 1) })} />
+          </label>
+          <label className="flex items-center justify-between gap-1">
+            <span className="text-gray-600">أقصى هدايا/طلب</span>
+            <input type="number" min={1} className={`w-12 ${num}`} value={value.maxFree ?? 1} onChange={(e) => onChange({ ...value, maxFree: int(e.target.value, 1) })} />
+          </label>
+        </>
+      ) : (
+        <>
+          <div className="flex gap-1">
+            <select
+              className="rounded border border-amber-200 bg-white px-1 py-0.5"
+              value={value.cashbackType ?? "percentage"}
+              onChange={(e) => onChange({ ...value, cashbackType: e.target.value as "percentage" | "fixed" })}
+            >
+              <option value="percentage">%</option>
+              <option value="fixed">مبلغ/قطعة</option>
+            </select>
+            <input
+              type="number"
+              min={0}
+              max={value.cashbackType === "fixed" ? undefined : 50}
+              className={`w-16 ${num}`}
+              value={value.value}
+              onChange={(e) => onChange({ ...value, value: Number(e.target.value) })}
+            />
+          </div>
+          <label className="flex items-center justify-between gap-1">
+            <span className="text-gray-600">أقصى/طلب (0 = بلا حد)</span>
+            <input
+              type="number"
+              min={0}
+              className={`w-16 ${num}`}
+              value={value.maxPerOrder ?? 0}
+              onChange={(e) => onChange({ ...value, maxPerOrder: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+            />
+          </label>
+        </>
+      )}
+
+      <label className="flex items-center justify-between gap-1">
+        <span className="text-gray-600">المطعم يتحمل</span>
+        <span className="flex items-center gap-0.5">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            className={`w-12 ${num}`}
+            value={value.restaurantShare}
+            onChange={(e) => onChange({ ...value, restaurantShare: Number(e.target.value) })}
+          />
+          %
+        </span>
+      </label>
+
+      <p className={`leading-tight ${isGift ? "text-pink-800" : "text-amber-800"}`}>
+        {isGift ? (
+          <>
+            <b>
+              🎁 {value.buyQty ?? 1} = {value.giftQty ?? 1} {gift?.title || value.giftTitle || "هدية"} مجاناً
+            </b>
+            {giftPrice > 0 && (
+              <>
+                <br />
+                كل هدية ({giftPrice}): مطعم {Math.round((giftPrice * value.restaurantShare) / 100)} · تطبيق{" "}
+                {giftPrice - Math.round((giftPrice * value.restaurantShare) / 100)}
+              </>
+            )}
+            <br />
+            <span className="text-gray-500">الزبون يضيف الهدية للسلة فيُخصم سعرها. اذكر ذلك في نص الإعلان.</span>
+          </>
+        ) : (
+          <>
+            <b>💰 {cbUnit > 0 ? `${cbUnit} لكل قطعة` : `${value.value}${value.cashbackType === "fixed" ? "" : "%"}`} في المحفظة</b>
+            <br />
+            <span className="text-gray-500">يُضاف بعد التسليم. السعر لا يتغير.</span>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/**
  * تخفيض منتج: نوع + قيمة + حصة المطعم. يعرض السعر الجديد وتوزيع التكلفة.
  * يُطبق فعلياً في حساب الطلب طوال فترة الإعلان (الأسعار من الخادم وليست من هنا).
  */
@@ -1294,12 +1479,15 @@ function DiscountEditor({
   value,
   price,
   inherited,
+  giftOptions = [],
   onChange,
 }: {
   value: ItemDiscount | null;
   price?: string;
   /** تخفيض القسم الموروث (يُعرض كمعاينة فقط حين لا يوجد تخفيض خاص) */
   inherited?: ItemDiscount | null;
+  /** منتجات نفس المتجر لاختيار الهدية (gift) */
+  giftOptions?: { _id: string; title: string; price?: string }[];
   onChange: (d: ItemDiscount | null) => void;
 }) {
   const base = parseFloat(String(price ?? "").replace(/,/g, "")) || 0;
@@ -1331,6 +1519,9 @@ function DiscountEditor({
       </>
     );
   }
+  if (value.type === "gift" || value.type === "cashback") {
+    return <SpecialOfferEditor value={value} price={base} giftOptions={giftOptions} onChange={onChange} />;
+  }
   const isBogo = value.type === "bogo";
   const amount =
     base > 0 && !isBogo
@@ -1341,7 +1532,11 @@ function DiscountEditor({
   const bogoStorePart = Math.round((base * value.restaurantShare) / 100);
 
   const changeType = (type: ItemDiscount["type"]) => {
-    if (type === "bogo") {
+    if (type === "gift") {
+      onChange({ type, value: 0, buyQty: 1, giftQty: 1, maxFree: 1, restaurantShare: 100 });
+    } else if (type === "cashback") {
+      onChange({ type, value: 10, cashbackType: "percentage", maxPerOrder: 0, restaurantShare: 0 });
+    } else if (type === "bogo") {
       onChange({ type, value: 0, buyQty: 1, freeQty: 1, maxFree: 2, restaurantShare: 100 });
     } else {
       onChange({ type, value: value.value > 0 ? value.value : 10, restaurantShare: value.restaurantShare });
@@ -1371,6 +1566,8 @@ function DiscountEditor({
           <option value="percentage">%</option>
           <option value="fixed">مبلغ</option>
           <option value="bogo">1 acheté = 1 offert</option>
+          <option value="gift">🎁 هدية منتج آخر</option>
+          <option value="cashback">💰 كاش باك</option>
         </select>
         {!isBogo && (
           <input
