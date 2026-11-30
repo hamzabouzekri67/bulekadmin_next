@@ -18,12 +18,13 @@ import {
 import {
   GetAmountList,
   GetDriverDetailes,
-  SendAmountDriver,
 } from "./api/GetDetailesDriver";
 import { AmountItem, PaymentInfo } from "@/app/types/PaymentInfo";
 import { DriverData } from "@/app/types/Drivers";
 import { PageShimmer } from "../../orders/details/components/shimmerPage";
 import { useUser } from "@/app/context/UserContext";
+import { dashPost } from "@/lib/dashApi";
+import DriverAccount from "./DriverAccount";
 
 export default function Page() {
   return (
@@ -50,6 +51,13 @@ const DetailsContent = () => {
   const [driverDetailes, setDriverDetailes] = useState<DriverData | null>(null);
   const [openDialog, setOpenDialog] = useState(false);
   const [selectedAmount, setSelectedAmount] = useState<AmountItem | null>(null);
+  // مبلغ حر (≥ 500) — web_backend service/driver_topup.ts
+  const [customMode, setCustomMode] = useState(false);
+  const [customAmount, setCustomAmount] = useState("");
+  const [sending, setSending] = useState(false);
+  const [topupMsg, setTopupMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // requestId واحد لكل نافذة تأكيد: النقر المزدوج لا يشحن مرتين
+  const [requestId, setRequestId] = useState("");
 
   useEffect(() => {
     if (!user) return;
@@ -63,16 +71,70 @@ const DetailsContent = () => {
     GetAmountList(setListAmount);
   }, [user, validOrderId]);
 
-  const handleRecharge = () => {
-    if (!selectedAmount || !driverDetailes) return;
-    const payload = {
-      ...selectedAmount,
-      notificationsToken: driverDetailes.notificationsToken,
+  const MIN_CUSTOM = 500;
+  const customValue = Math.floor(Number(customAmount) || 0);
+  const customValid = Number.isInteger(Number(customAmount)) && customValue >= MIN_CUSTOM && customValue <= 100000;
+
+  const openConfirm = (amount: AmountItem | null) => {
+    setSelectedAmount(amount);
+    setCustomMode(amount === null);
+    setTopupMsg(null);
+    setRequestId(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    setOpenDialog(true);
+  };
+
+  const ERR: Record<string, string> = {
+    INSUFFICIENT_BALANCE: "رصيدك غير كافٍ لهذا الشحن",
+    INVALID_CUSTOM_AMOUNT: "المبلغ يجب أن يكون عدداً صحيحاً بين 500 و 100000",
+    INVALID_AMOUNT: "مبلغ غير صالح",
+    INVALID_REQUEST: "طلب غير صالح، أعد المحاولة",
+    NOT_FOUND: "السائق غير موجود",
+    FORBIDDEN: "ليست لديك صلاحية",
+    REASON_REQUIRED: "السبب مطلوب",
+    ALREADY_REVERSED: "أُلغي هذا الشحن من قبل",
+    NOT_OWNER: "يلغيه من قام بالشحن أو المسؤول الأعلى",
+    TOO_LATE: "انتهت مهلة الإلغاء (24 ساعة) — تواصل مع المسؤول الأعلى",
+    NOT_REVERSIBLE: "هذه العملية لا تُلغى من هنا",
+  };
+
+  const handleRecharge = async () => {
+    if (!driverDetailes || sending) return;
+    if (customMode && !customValid) {
+      setTopupMsg({ ok: false, text: ERR.INVALID_CUSTOM_AMOUNT });
+      return;
+    }
+    setSending(true);
+    const r = await dashPost<{ total: number; balance: number }>("/dash/topUpDriver", {
       driverId: driverDetailes._id,
-      adminId: user?.id,
-    };
-    SendAmountDriver(payload);
-    setOpenDialog(false);
+      requestId,
+      ...(customMode ? { customAmount: customValue } : { amountId: selectedAmount?.id }),
+    });
+    setSending(false);
+    if (r?.status) {
+      setOpenDialog(false);
+      setCustomAmount("");
+      setTopupMsg({ ok: true, text: r.code === "ALREADY_DONE" ? "تمت العملية من قبل" : `تم شحن ${r.result?.total ?? ""} DZD` });
+      GetDriverDetailes(validOrderId, setlistPayement, () => undefined, setDriverDetailes);
+    } else setTopupMsg({ ok: false, text: (r?.code && ERR[r.code]) || "فشل الشحن" });
+  };
+
+  const reverse = async (trip: PaymentInfo & { kind?: string; reversedAt?: string | null }) => {
+    if (!driverDetailes) return;
+    const reason = prompt(`إلغاء شحن ${trip.balance} DZD — اكتب السبب:`);
+    if (reason === null) return;
+    if (!reason.trim()) {
+      setTopupMsg({ ok: false, text: ERR.REASON_REQUIRED });
+      return;
+    }
+    const r = await dashPost<{ reversed: number }>("/dash/reverseDriverTopUp", {
+      driverId: driverDetailes._id,
+      historyId: trip._id,
+      reason: reason.trim(),
+    });
+    if (r?.status) {
+      setTopupMsg({ ok: true, text: `أُلغي الشحن (${r.result?.reversed ?? trip.balance} DZD)` });
+      GetDriverDetailes(validOrderId, setlistPayement, () => undefined, setDriverDetailes);
+    } else setTopupMsg({ ok: false, text: (r?.code && ERR[r.code]) || "فشل الإلغاء" });
   };
 
   if (loading) return <PageShimmer />;
@@ -116,6 +178,14 @@ const DetailsContent = () => {
         </div>
       </header>
 
+      {/* إدارة الحساب: تعديل البيانات، الوثائق، تعطيل / تفعيل */}
+      {driverDetailes?._id && (
+        <DriverAccount
+          driver={driverDetailes}
+          onChanged={(patch) => setDriverDetailes((d) => (d ? { ...d, ...patch } : d))}
+        />
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
         {/* 2. Quick Recharge: Modern Chips Style */}
         <section className="md:col-span-1">
@@ -130,10 +200,7 @@ const DetailsContent = () => {
             {listAmount.map((amount) => (
               <button
                 key={amount.id}
-                onClick={() => {
-                  setSelectedAmount(amount);
-                  setOpenDialog(true);
-                }}
+                onClick={() => openConfirm(amount)}
                 className="relative group flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-gray-50 bg-gray-50/30 hover:border-orange-500 hover:bg-white hover:shadow-md transition-all duration-200 overflow-hidden"
               >
                 {/* الدائرة الخلفية التأثيرية عند التحويم */}
@@ -143,14 +210,24 @@ const DetailsContent = () => {
                   {amount.amount}
                 </span>
                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-tighter">
-                  DZD
+                  DZD{amount.bonus > 0 ? ` +${amount.bonus}` : ""}
                 </span>
               </button>
             ))}
 
-            <button className="col-span-2 mt-2 p-3 text-[11px] font-bold text-gray-400 border border-dashed border-gray-200 rounded-xl hover:bg-gray-50 transition-colors">
-              Custom Amount
+            <button
+              onClick={() => openConfirm(null)}
+              className="col-span-2 mt-2 p-3 text-[11px] font-bold text-gray-600 border border-dashed border-gray-300 rounded-xl hover:bg-gray-50 transition-colors"
+            >
+              مبلغ آخر (500 DZD على الأقل)
             </button>
+          </div>
+          {topupMsg && (
+            <p className={`mt-3 text-xs font-bold ${topupMsg.ok ? "text-green-700" : "text-red-600"}`} dir="rtl">
+              {topupMsg.text}
+            </p>
+          )}
+          <div>
           </div>
         </section>
 
@@ -194,6 +271,17 @@ const DetailsContent = () => {
                     <p className="text-[10px] text-gray-400 uppercase tracking-tighter">
                       {trip.typeOperation}
                     </p>
+                    {(trip as PaymentInfo & { kind?: string }).kind === "admin_topup" &&
+                      ((trip as PaymentInfo & { reversedAt?: string | null }).reversedAt ? (
+                        <p className="text-[10px] font-bold text-gray-400">أُلغي</p>
+                      ) : (
+                        <button
+                          onClick={() => reverse(trip)}
+                          className="mt-1 text-[10px] font-bold text-red-600 hover:underline"
+                        >
+                          إلغاء الشحن
+                        </button>
+                      ))}
                   </div>
                 </div>
               ))
@@ -210,22 +298,53 @@ const DetailsContent = () => {
       {openDialog && (
         <div className="fixed inset-0 bg-black/20 backdrop-blur-[2px] flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl p-8 w-full max-w-sm shadow-xl border border-gray-100 text-center animate-in fade-in zoom-in-95 duration-200">
-            <h2 className="text-lg font-bold text-gray-900 mb-2">
-              Confirm Recharge
+            <h2 className="text-lg font-bold text-gray-900 mb-2" dir="rtl">
+              تأكيد الشحن
             </h2>
-            <p className="text-gray-500 text-sm mb-8">
-              Add{" "}
-              <span className="font-bold text-gray-900">
-                {selectedAmount?.amount} DZD
-              </span>{" "}
-              to the drivers wallet?
-            </p>
+            {customMode ? (
+              <div className="mb-6" dir="rtl">
+                <input
+                  type="number"
+                  min={MIN_CUSTOM}
+                  step={1}
+                  autoFocus
+                  value={customAmount}
+                  onChange={(e) => setCustomAmount(e.target.value)}
+                  placeholder="مثال: 1500"
+                  className="w-full text-center text-2xl font-black bg-gray-50 border border-gray-200 rounded-xl px-3 py-3 focus:outline-none focus:ring-2 focus:ring-gray-900"
+                />
+                <p className={`mt-2 text-xs ${customAmount && !customValid ? "text-red-600 font-bold" : "text-gray-400"}`}>
+                  500 DZD على الأقل (حتى 100000)، عدد صحيح
+                </p>
+              </div>
+            ) : (
+              <p className="text-gray-500 text-sm mb-6" dir="rtl">
+                شحن{" "}
+                <span className="font-bold text-gray-900">
+                  {(selectedAmount?.amount ?? 0) + (selectedAmount?.bonus ?? 0)} DZD
+                </span>
+                {selectedAmount?.bonus ? ` (${selectedAmount.amount} + بونص ${selectedAmount.bonus})` : ""} لـ{" "}
+                {driverDetailes?.firstName}؟
+              </p>
+            )}
+            {user?.role !== "super_admin" && (
+              <p className="text-[11px] text-amber-700 bg-amber-50 rounded-lg px-3 py-2 mb-4" dir="rtl">
+                يُخصم من رصيدك:{" "}
+                <b>{customMode ? customValue || 0 : (selectedAmount?.amount ?? 0) + (selectedAmount?.bonus ?? 0)} DZD</b>
+              </p>
+            )}
+            {topupMsg && !topupMsg.ok && (
+              <p className="text-xs font-bold text-red-600 mb-3" dir="rtl">
+                {topupMsg.text}
+              </p>
+            )}
             <div className="flex flex-col gap-2">
               <button
                 onClick={handleRecharge}
-                className="w-full py-3 bg-gray-900 text-white rounded-xl font-bold text-sm hover:bg-black transition-colors"
+                disabled={sending || (customMode && !customValid)}
+                className="w-full py-3 bg-gray-900 text-white rounded-xl font-bold text-sm hover:bg-black transition-colors disabled:opacity-40"
               >
-                Confirm Deposit
+                {sending ? "..." : "تأكيد الشحن"}
               </button>
               <button
                 onClick={() => setOpenDialog(false)}

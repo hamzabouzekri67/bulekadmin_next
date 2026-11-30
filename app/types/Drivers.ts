@@ -1,4 +1,4 @@
-export type DriverStatus = 'sent' | 'completed' | 'disabled';
+export type DriverStatus = 'sent' | 'completed' | 'disabled' | 'rejected' | 'deleted';
 
 export type DriverData =  {
   _id: string;
@@ -19,6 +19,9 @@ export type DriverData =  {
   notificationsToken:string,
   postionsDriver: DriverPosition
   last_active_at:Date
+  typeVehicle?: string
+  numberVehicle?: string
+  disabledReason?: string | null
 }
 
 export interface DriverPosition {
