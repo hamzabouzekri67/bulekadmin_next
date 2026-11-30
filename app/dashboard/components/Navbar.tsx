@@ -37,6 +37,7 @@ import {
   Smartphone,
   FileSpreadsheet,
   SlidersHorizontal,
+  Package,
   ShieldAlert,
   UserCircle2,
   UserX,
@@ -267,6 +268,12 @@ export default function AppBar() {
       href: "/dashboard/region-settings",
       label: t("nav.regionSettings"),
       icon: <SlidersHorizontal size={20} />,
+      roles: ["super_admin"],
+    },
+    {
+      href: "/dashboard/colis-regions",
+      label: t("nav.colisRegions"),
+      icon: <Package size={20} />,
       roles: ["super_admin"],
     },
     {
