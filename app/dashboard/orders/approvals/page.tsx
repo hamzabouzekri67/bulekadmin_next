@@ -15,6 +15,7 @@ import {
   Eye,
   Store,
   Package,
+  Clock,
 } from "lucide-react";
 import {
   AcceptedAllProducts,
@@ -41,10 +42,75 @@ interface PendingItem {
   image?: string;
   pendingData?: PendingDataDetails | string;
   restaurantInfo?: {
-    name: string;
+    _id?: string;
+    name?: string;
     nameEtabliss?: string;
-    ville: string;
+    ville?: string;
+    image?: string;
+    phoneNumber?: string;
   };
+  // updatedAt = وقت إرسال المحل للتعديل (timestamps)، createdAt للمنتج الجديد
+  updatedAt?: string;
+  createdAt?: string;
+}
+
+/** اسم المحل (اسم المؤسسة أولاً — name هو اسم صاحبه) */
+function storeName(item: PendingItem): string {
+  const r = item.restaurantInfo;
+  return r?.nameEtabliss?.trim() || r?.name?.trim() || "محل غير معروف";
+}
+
+function storeKey(item: PendingItem): string {
+  return String(item.restaurantInfo?._id ?? storeName(item));
+}
+
+function sentAt(item: PendingItem): Date | null {
+  const raw = item.updatedAt || item.createdAt;
+  if (!raw) return null;
+  const d = new Date(raw);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** «منذ 12 دقيقة» + التاريخ والساعة الدقيقة */
+function formatSent(d: Date): { ago: string; exact: string } {
+  const diffMin = Math.max(0, Math.floor((Date.now() - d.getTime()) / 60000));
+  let ago: string;
+  if (diffMin < 1) ago = "الآن";
+  else if (diffMin < 60) ago = `منذ ${diffMin} دقيقة`;
+  else if (diffMin < 60 * 24) ago = `منذ ${Math.floor(diffMin / 60)} ساعة`;
+  else ago = `منذ ${Math.floor(diffMin / (60 * 24))} يوم`;
+  const exact = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} - ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return { ago, exact };
+}
+
+/** سطر «المحل (المدينة) · أُرسل منذ …» */
+function SubmittedBy({ item, showStore = true }: { item: PendingItem; showStore?: boolean }) {
+  const d = sentAt(item);
+  const t = d ? formatSent(d) : null;
+  return (
+    <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-xs text-gray-500 mt-1">
+      {showStore && (
+        <span className="flex items-center gap-1.5">
+          <Store size={14} className="text-gray-400" />
+          <strong className="text-gray-800 font-bold">{storeName(item)}</strong>
+          {item.restaurantInfo?.ville && (
+            <span className="text-gray-400">({item.restaurantInfo.ville})</span>
+          )}
+        </span>
+      )}
+      {t && (
+        <span className="flex items-center gap-1" title={t.exact}>
+          <Clock size={13} className="text-gray-400" />
+          <span>أُرسل {t.ago}</span>
+          <span className="text-gray-400" dir="ltr">
+            ({t.exact})
+          </span>
+        </span>
+      )}
+    </div>
+  );
 }
 
 export default function MenuApprovalsPage() {
@@ -57,6 +123,7 @@ export default function MenuApprovalsPage() {
   const [isBulkLoading, setIsBulkLoading] = useState(false);
 
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [storeFilter, setStoreFilter] = useState<string>("all");
 
   const fetchPendingData = async () => {
     try {
@@ -181,7 +248,23 @@ export default function MenuApprovalsPage() {
 
   const totalPending = pendingCategories.length + pendingProducts.length;
 
-  const unlinkedProducts = pendingProducts.filter((prod) => {
+  // المحلات التي أرسلت تعديلات (مع العدد، الأحدث أولاً) لفلتر «المحل»
+  const storeOptions = (() => {
+    const map = new Map<string, { name: string; count: number; last: number }>();
+    for (const it of [...pendingCategories, ...pendingProducts]) {
+      const k = storeKey(it);
+      const cur = map.get(k) ?? { name: storeName(it), count: 0, last: 0 };
+      cur.count += 1;
+      cur.last = Math.max(cur.last, sentAt(it)?.getTime() ?? 0);
+      map.set(k, cur);
+    }
+    return [...map.entries()].sort((a, b) => b[1].last - a[1].last);
+  })();
+  const byStore = (it: PendingItem) => storeFilter === "all" || storeKey(it) === storeFilter;
+  const visibleCategories = pendingCategories.filter(byStore);
+  const visibleProducts = pendingProducts.filter(byStore);
+
+  const unlinkedProducts = visibleProducts.filter((prod) => {
     return !pendingCategories.some((cat) => {
       const catName =
         typeof cat.pendingData === "string"
@@ -260,7 +343,29 @@ export default function MenuApprovalsPage() {
         </div>
       ) : (
         <div className="space-y-6">
-          {pendingCategories.map((cat) => {
+          {storeOptions.length > 1 && (
+            <div className="flex items-center gap-3 bg-white rounded-2xl border border-gray-200 shadow-sm px-4 py-3">
+              <Store size={16} className="text-red-600 shrink-0" />
+              <label htmlFor="storeFilter" className="text-xs font-bold text-gray-700 shrink-0">
+                المحل:
+              </label>
+              <select
+                id="storeFilter"
+                value={storeFilter}
+                onChange={(e) => setStoreFilter(e.target.value)}
+                className="flex-1 min-w-0 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-sm font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-red-500"
+              >
+                <option value="all">كل المحلات ({totalPending})</option>
+                {storeOptions.map(([k, o]) => (
+                  <option key={k} value={k}>
+                    {o.name} ({o.count})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {visibleCategories.map((cat) => {
             const catName =
               typeof cat.pendingData === "string"
                 ? cat.pendingData
@@ -269,7 +374,7 @@ export default function MenuApprovalsPage() {
                   ? cat.pendingData.category
                   : cat.category;
 
-            const catProducts = pendingProducts.filter((p: PendingItem) => {
+            const catProducts = visibleProducts.filter((p: PendingItem) => {
               const matchesId =
                 p.categoryId &&
                 String(p.categoryId).trim() === String(cat._id).trim();
@@ -319,14 +424,7 @@ export default function MenuApprovalsPage() {
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5 text-xs text-gray-500 mt-1">
-                        <Store size={14} className="text-gray-400" />
-                        <span>مطعم:</span>
-                        <strong className="text-gray-800 font-bold">
-                          {cat.restaurantInfo?.name ||
-                            cat.restaurantInfo?.nameEtabliss}
-                        </strong>
-                      </div>
+                      <SubmittedBy item={cat} />
                     </div>
                   </div>
 
@@ -426,6 +524,7 @@ export default function MenuApprovalsPage() {
                                     الاسم القديم: {prod.title}
                                   </p>
                                 )}
+                                <SubmittedBy item={prod} showStore={false} />
                               </div>
                             </div>
 
@@ -558,6 +657,7 @@ export default function MenuApprovalsPage() {
                               الاسم القديم: {prod.title}
                             </p>
                           )}
+                          <SubmittedBy item={prod} />
                         </div>
                       </div>
 
