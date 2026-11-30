@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Calculator, Loader2, MapPin, Package, Plus, Save, T
 import { useUser } from "@/app/context/UserContext";
 import { useI18n } from "@/app/context/I18nContext";
 import { dashPost } from "@/lib/dashApi";
+import VehicleServices from "./VehicleServices";
 import dynamic from "next/dynamic";
 
 const CenterMap = dynamic(() => import("./CenterMap"), { ssr: false });
@@ -234,6 +235,8 @@ export default function ColisRegionsPage() {
           <Plus size={16} /> {tx("إضافة مدينة", "Ajouter une ville")}
         </button>
       </div>
+
+      <VehicleServices tx={tx} />
 
       {error && <div className="mb-4 p-3 rounded-xl bg-red-50 text-red-700 text-sm border border-red-200">{error}</div>}
 
