@@ -5,6 +5,7 @@ import {
   APIProvider,
   Map,
   Marker,
+  useMap,
   type MapMouseEvent,
 } from "@vis.gl/react-google-maps";
 import { shopPost } from "@/lib/shopApi";
@@ -30,6 +31,9 @@ const T = {
     picked: "✅ تم تحديد الموقع — تغيير",
     show_map: "🗺️ عرض الخريطة",
     hide_map: "إخفاء الخريطة",
+    go_store: "🏪 موقع المحل",
+    go_me: "📍 موقعي الحالي",
+    geo_denied: "تعذّر تحديد موقعك — اسمح للمتصفح بالوصول إلى الموقع",
     enlarge: "⤢ تكبير",
     shrink: "⤡ تصغير",
     address: "تفاصيل العنوان",
@@ -77,6 +81,9 @@ const T = {
     picked: "✅ Position choisie — modifier",
     show_map: "🗺️ Afficher la carte",
     hide_map: "Masquer la carte",
+    go_store: "🏪 Position du magasin",
+    go_me: "📍 Ma position",
+    geo_denied: "Position indisponible — autorisez la localisation dans le navigateur",
     enlarge: "⤢ Agrandir",
     shrink: "⤡ Réduire",
     address: "Détails de l'adresse",
@@ -332,6 +339,55 @@ export default function ShopDelivery() {
   );
 }
 
+/** أزرار داخل الخريطة: الرجوع لموقع المحل، أو موقع الجهاز الحالي (GPS المتصفح) */
+function MapJump({
+  store,
+  x,
+  onMe,
+}: {
+  store: { lat: number; lng: number } | null;
+  x: (typeof T)["ar"];
+  onMe?: (p: { lat: number; lng: number }) => void;
+}) {
+  const map = useMap();
+  const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
+  const [err, setErr] = useState(false);
+  const go = (p: { lat: number; lng: number }, zoom = 17) => {
+    map?.panTo(p);
+    map?.setZoom(zoom);
+  };
+  const locate = () => {
+    setErr(false);
+    if (!("geolocation" in navigator)) return setErr(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setMe(p);
+        go(p);
+        onMe?.(p);
+      },
+      () => setErr(true),
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
+    );
+  };
+  return (
+    <>
+      {me && <Marker position={me} label="📍" />}
+      <div className="absolute top-2 start-2 z-10 flex flex-col gap-1.5 items-start">
+        {store && (
+          <button type="button" onClick={() => go(store)} className="bg-white/95 rounded-full px-3 py-1 text-xs font-bold shadow">
+            {x.go_store}
+          </button>
+        )}
+        <button type="button" onClick={locate} className="bg-white/95 rounded-full px-3 py-1 text-xs font-bold shadow">
+          {x.go_me}
+        </button>
+        {err && <span className="bg-white/95 rounded-lg px-2 py-1 text-[11px] font-bold text-[#FF0000] max-w-[14rem]">{x.geo_denied}</span>}
+      </div>
+    </>
+  );
+}
+
 function RequestForm({
   x,
   storeLoc,
@@ -475,6 +531,7 @@ function RequestForm({
                 }}
               >
                 {storeLoc && <Marker position={storeLoc} label="🏪" />}
+                <MapJump store={storeLoc} x={x} />
                 {to && (
                   <Marker
                     position={to}
@@ -663,6 +720,7 @@ function Detail({
                   gestureHandling="greedy"
                 >
                   {store && <Marker position={store} label="🏪" />}
+                  <MapJump store={store} x={x} />
                   {drop && <Marker position={drop} />}
                   {car && <Marker position={car} label="🛵" />}
                 </Map>

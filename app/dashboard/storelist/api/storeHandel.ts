@@ -129,6 +129,8 @@ export async function updateStoreDetails(
     secondaryPhones: string[];
     tag?: string[];
     taxPercent?: number | null;
+    lat?: number;
+    lng?: number;
   },
 ) {
   try {

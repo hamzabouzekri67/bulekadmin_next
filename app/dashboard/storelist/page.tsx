@@ -23,6 +23,7 @@ import {
 } from "./api/storeHandel";
 import { useUser } from "@/app/context/UserContext";
 import { dashPost } from "@/lib/dashApi";
+import StoreLocationPicker from "./StoreLocationPicker";
 import { StoreData, Workday } from "@/app/types/store";
 import { listTagCatalog, type StoreTag, type TagCategory } from "../tags/api/tags";
 import { useRouter } from "next/navigation";
@@ -80,6 +81,9 @@ export default function ListStore() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedStore, setSelectedStore] = useState<StoreData | null>(null);
   const [editPhone, setEditPhone] = useState("");
+  // موقع المحل (postionsEtabliss) — null = لا موقع / لم يُغيَّر
+  const [editLoc, setEditLoc] = useState<{ lat: number; lng: number } | null>(null);
+  const [locDirty, setLocDirty] = useState(false);
   const [editTimeP, setEditTimeP] = useState("");
   const [editWorkdays, setEditWorkdays] = useState<Workday[]>([]);
 
@@ -205,6 +209,12 @@ export default function ListStore() {
 
     setSelectedStore(store);
     setEditPhone(store.phoneNumber || "");
+    {
+      const c = store.postionsEtabliss?.coordinates;
+      const ok = Array.isArray(c) && c.length >= 2 && !(Number(c[0]) === 0 && Number(c[1]) === 0);
+      setEditLoc(ok ? { lat: Number(c![1]), lng: Number(c![0]) } : null);
+      setLocDirty(false);
+    }
     setEditTimeP(store.timeP || "");
 
     // أوقات العمل
@@ -307,6 +317,7 @@ export default function ListStore() {
       secondaryPhones: editSecondaryPhones,
       ...(tagsDirty ? { tag: editTags.map((item) => item.id) } : {}),
       ...(isSuperAdmin ? { taxPercent } : {}),
+      ...(locDirty && editLoc ? { lat: editLoc.lat, lng: editLoc.lng } : {}),
     });
 
     if (!result || result.status === false) {
@@ -324,6 +335,9 @@ export default function ListStore() {
               workdays: editWorkdays,
               secondaryPhones: editSecondaryPhones,
               ...(isSuperAdmin ? { taxPercent: taxPercent ?? null } : {}),
+              ...(locDirty && editLoc
+                ? { postionsEtabliss: { ...(s.postionsEtabliss ?? {}), type: "Point", coordinates: [editLoc.lng, editLoc.lat] } }
+                : {}),
               ...(tagsDirty
                 ? {
                     tag: editTags
@@ -715,6 +729,14 @@ export default function ListStore() {
                   />
                 </div>
               </div>
+
+              <StoreLocationPicker
+                value={editLoc}
+                onChange={(v) => {
+                  setEditLoc(v);
+                  setLocDirty(true);
+                }}
+              />
 
               {user?.role === "super_admin" && (
                 <div>

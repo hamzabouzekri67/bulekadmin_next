@@ -14,6 +14,26 @@ import { useAlerts } from "./ShopAlerts";
 type Any = Record<string, any>;
 const n = (v: unknown) => Number(v) || 0;
 const money = (v: unknown, c = "DZD") => `${n(v).toLocaleString("fr-DZ")} ${c}`;
+/** مبلغ المحل: الصافي إن حُفظ، ثم إجمالي الطلبية، ثم مجموع أسعار المنتجات (طلبيات قديمة بلا مبالغ محفوظة) */
+const storeAmount = (o: Any) => {
+  for (const k of ["restaurantNetAmount", "totalOrderPrice", "originalFoodTotal"]) if (n(o[k]) > 0) return n(o[k]);
+  return (o.listOrder ?? []).reduce((sum: number, it: Any) => sum + n(it.totalprice), 0);
+};
+
+const STATUS_LABEL: Record<string, { ar: string; fr: string; cls: string }> = {
+  completed: { ar: "مكتملة", fr: "Livrée", cls: "bg-[#E7F5EA] text-[#1E6B33]" },
+  rejected: { ar: "مرفوضة", fr: "Refusée", cls: "bg-[#FFE5E5] text-[#FF0000]" },
+  incompleted: { ar: "غير مكتملة", fr: "Non terminée", cls: "bg-[#F1F2F4] text-[#8A8F98]" },
+  prepare: { ar: "قيد التحضير", fr: "En préparation", cls: "bg-[#F1F2F4]" },
+  delivery: { ar: "في الطريق", fr: "En route", cls: "bg-[#F1F2F4]" },
+  pending: { ar: "في الانتظار", fr: "En attente", cls: "bg-[#F1F2F4]" },
+};
+const statusOf = (s: unknown, lang: "ar" | "fr") => {
+  const k = String(s ?? "").toLowerCase();
+  const v = STATUS_LABEL[k];
+  return v ? { text: v[lang], cls: v.cls } : { text: String(s ?? ""), cls: "bg-[#F1F2F4]" };
+};
+
 const fullName = (p?: Any | null) => `${p?.firstName ?? ""} ${p?.lastName ?? ""}`.trim();
 
 function Lines({ items, currency, t }: { items: Any[]; currency: string; t: (k: "free" | "note") => string }) {
@@ -130,7 +150,7 @@ export default function ShopOrders() {
                         <span className="font-black">#{o.TrackingId}</span>
                         {isNew && <span className="text-[11px] font-extrabold bg-[#FF0000] text-white rounded-full px-2 py-0.5">NEW</span>}
                         <span className="ms-auto text-xs bg-[#E7F5EA] text-[#1E6B33] font-extrabold rounded-lg px-2 py-0.5">
-                          {money(o.restaurantNetAmount ?? o.totalOrderPrice, o.currency)}
+                          {money(storeAmount(o), o.currency)}
                         </span>
                       </div>
                       <p className="text-sm text-[#8A8F98] mt-1 truncate">
@@ -193,7 +213,7 @@ function OrderDrawer({ order: o, onClose }: { order: Any; onClose: () => void })
         <Lines items={o.listOrder ?? []} currency={c} t={t} />
         <div className="mt-3 flex justify-between font-black text-lg border-t border-[#E6E7EA] pt-3">
           <span>{t("total")}</span>
-          <span>{money(o.restaurantNetAmount ?? o.totalOrderPrice, c)}</span>
+          <span>{money(storeAmount(o), c)}</span>
         </div>
         <div className="mt-5 grid grid-cols-2 gap-3">
           <div className="rounded-2xl border border-[#E6E7EA] p-3">
@@ -239,14 +259,14 @@ function History() {
           {data.docs.map((o: Any) => (
             <div key={String(o._id)} className="p-4 flex flex-wrap items-center gap-3">
               <span className="font-black">#{o.TrackingId}</span>
-              <span className="text-xs rounded-full px-2 py-0.5 bg-[#F1F2F4] font-bold">{o.status}</span>
+              <span className={`text-xs rounded-full px-2 py-0.5 font-bold ${statusOf(o.status, lang).cls}`}>{statusOf(o.status, lang).text}</span>
               <span className="text-sm text-[#8A8F98] truncate flex-1 min-w-[8rem]">
                 {(o.listOrder ?? []).map((it: Any) => `${n(it.qentity)}× ${it.title}`).join(" · ")}
               </span>
               <span className="text-xs text-[#8A8F98]">
                 {o.createdAt ? new Date(o.createdAt).toLocaleString(lang === "ar" ? "ar-DZ" : "fr-DZ") : ""}
               </span>
-              <span className="font-extrabold">{money(o.restaurantNetAmount ?? o.totalOrderPrice, o.currency)}</span>
+              <span className="font-extrabold">{money(storeAmount(o), o.currency)}</span>
             </div>
           ))}
         </div>
