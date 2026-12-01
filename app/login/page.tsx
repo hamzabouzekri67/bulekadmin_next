@@ -2,8 +2,10 @@
 import { useLoginController } from "./controller/useLoginController";
 import { User, Lock, Loader2, AlertTriangle, Salad, ChevronRight, CheckCircle2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import StoreHostSwitch from "../shop/StoreHostSwitch";
+import ShopLogin from "../shop/login/page";
 
-export default function LoginPage() {
+function LoginPage() {
   const { email, isValid, handleEmailChange, password, isPasswordValid, handlePasswordChange, handleLogin, error, isLoading } = useLoginController();
   const canLogin = isValid && isPasswordValid;
   const [mounted, setMounted] = useState(false);
@@ -112,5 +114,14 @@ export default function LoginPage() {
 
       </div>
     </div>
+  );
+}
+
+// store.bulekeats.com/login → دخول المحل بالبريد؛ غير ذلك → دخول الأدمين
+export default function Page() {
+  return (
+    <StoreHostSwitch shop={<ShopLogin />}>
+      <LoginPage />
+    </StoreHostSwitch>
   );
 }

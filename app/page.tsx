@@ -3,8 +3,10 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Preferences } from '@capacitor/preferences';
+import StoreHostSwitch from "./shop/StoreHostSwitch";
+import ShopOrders from "./shop/page";
 
-export default function Home() {
+function Home() {
   const router = useRouter();
 
   useEffect(() => {
@@ -23,4 +25,13 @@ export default function Home() {
   }, [router]);
 
   return null; // أو شاشة تحميل
+}
+
+// store.bulekeats.com/ → طلبات البوابة؛ غير ذلك → توجيه الأدمين كما كان
+export default function Page() {
+  return (
+    <StoreHostSwitch shop={<ShopOrders />}>
+      <Home />
+    </StoreHostSwitch>
+  );
 }
