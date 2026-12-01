@@ -30,6 +30,8 @@ const T = {
     picked: "✅ تم تحديد الموقع — تغيير",
     show_map: "🗺️ عرض الخريطة",
     hide_map: "إخفاء الخريطة",
+    enlarge: "⤢ تكبير",
+    shrink: "⤡ تصغير",
     address: "تفاصيل العنوان",
     goods: "مبلغ البضاعة (0 إن كان مدفوعاً)",
     price: "سعر التوصيل",
@@ -75,6 +77,8 @@ const T = {
     picked: "✅ Position choisie — modifier",
     show_map: "🗺️ Afficher la carte",
     hide_map: "Masquer la carte",
+    enlarge: "⤢ Agrandir",
+    shrink: "⤡ Réduire",
     address: "Détails de l'adresse",
     goods: "Montant marchandise (0 si payé)",
     price: "Prix de livraison",
@@ -347,6 +351,7 @@ function RequestForm({
   const [to, setTo] = useState<{ lat: number; lng: number } | null>(null);
   // الخريطة تُحمَّل عند الطلب فقط (تكلفة Google Maps لكل تحميل)
   const [mapOpen, setMapOpen] = useState(false);
+  const [big, setBig] = useState(false);
   const [quote, setQuote] = useState<Any | null>(null);
   const [vehicle, setVehicle] = useState<string | null>(null);
   const [price, setPrice] = useState("");
@@ -450,7 +455,13 @@ function RequestForm({
           {to ? x.picked : x.pick_btn}
         </button>
       ) : (
-        <div className="rounded-xl overflow-hidden border border-[#E6E7EA] h-56 relative">
+        <div
+          className={
+            big
+              ? "fixed inset-3 md:inset-8 z-[80] rounded-2xl overflow-hidden border border-[#E6E7EA] shadow-2xl bg-white"
+              : "rounded-xl overflow-hidden border border-[#E6E7EA] h-56 relative"
+          }
+        >
           {KEY ? (
             <APIProvider apiKey={KEY}>
               <Map
@@ -486,13 +497,25 @@ function RequestForm({
               {x.pin}
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => setMapOpen(false)}
-            className="absolute top-2 end-2 bg-white/95 rounded-full px-3 py-1 text-xs font-bold shadow"
-          >
-            {x.hide_map}
-          </button>
+          <div className="absolute top-2 end-2 flex gap-2">
+            <button
+              type="button"
+              onClick={() => setBig(!big)}
+              className="bg-white/95 rounded-full px-3 py-1 text-xs font-bold shadow"
+            >
+              {big ? x.shrink : x.enlarge}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBig(false);
+                setMapOpen(false);
+              }}
+              className="bg-white/95 rounded-full px-3 py-1 text-xs font-bold shadow"
+            >
+              {x.hide_map}
+            </button>
+          </div>
         </div>
       )}
       <input
@@ -591,6 +614,7 @@ function Detail({
 }) {
   const [busy, setBusy] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [big, setBig] = useState(false);
   const st = stateOf(o);
   const picked = o.steps?.PICKED_UP === true;
   const cancellable =
@@ -623,7 +647,13 @@ function Detail({
         className="w-full max-w-xl h-full bg-white overflow-y-auto"
       >
         {mapOpen && (
-          <div className="h-64 bg-[#F1F2F4] relative">
+          <div
+            className={
+              big
+                ? "fixed inset-3 md:inset-8 z-[80] rounded-2xl overflow-hidden shadow-2xl bg-[#F1F2F4]"
+                : "h-64 bg-[#F1F2F4] relative"
+            }
+          >
             {KEY && (
               <APIProvider apiKey={KEY}>
                 <Map
@@ -638,12 +668,23 @@ function Detail({
                 </Map>
               </APIProvider>
             )}
-            <button
-              onClick={() => setMapOpen(false)}
-              className="absolute top-2 end-2 bg-white/95 rounded-full px-3 py-1 text-xs font-bold shadow"
-            >
-              {x.hide_map}
-            </button>
+            <div className="absolute top-2 end-2 flex gap-2">
+              <button
+                onClick={() => setBig(!big)}
+                className="bg-white/95 rounded-full px-3 py-1 text-xs font-bold shadow"
+              >
+                {big ? x.shrink : x.enlarge}
+              </button>
+              <button
+                onClick={() => {
+                  setBig(false);
+                  setMapOpen(false);
+                }}
+                className="bg-white/95 rounded-full px-3 py-1 text-xs font-bold shadow"
+              >
+                {x.hide_map}
+              </button>
+            </div>
           </div>
         )}
         <div className="p-5">
