@@ -12,7 +12,7 @@ import {
   DiscountRow,
   getDistanceKm,
   handleOpenGoogleMaps,
-} from "../handlerOrders/page";
+} from "../handlerOrders/orderUtils";
 import Link from "next/link";
 import CompensationPanel, { type CompensableOrder } from "./components/CompensationPanel";
 import RedeliveryPanel, { type RedeliverableOrder } from "./components/RedeliveryPanel";
@@ -985,7 +985,7 @@ interface ResponseData {
   driversCount?: number;
 }
 
-export function DriverDialog({
+function DriverDialog({
   isOpen,
   onClose,
   responseData,

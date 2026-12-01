@@ -22,6 +22,7 @@ import {
   updateStoreDetails,
 } from "./api/storeHandel";
 import { useUser } from "@/app/context/UserContext";
+import { dashPost } from "@/lib/dashApi";
 import { StoreData, Workday } from "@/app/types/store";
 import { listTagCatalog, type StoreTag, type TagCategory } from "../tags/api/tags";
 import { useRouter } from "next/navigation";
@@ -535,6 +536,25 @@ export default function ListStore() {
                         <Phone size={14} className="text-red-600" />+
                         {v.phoneNumber}
                       </a>
+                      {/* بريد دخول بوابة الويب للمحل (/shop) */}
+                      {(v as StoreData & { email?: string | null; emailVerified?: boolean }).emailVerified && (
+                        <div className="mt-1 flex items-center gap-1 text-[11px] text-gray-500">
+                          <span title="بريد بوابة الويب">✉️ {(v as StoreData & { email?: string }).email}</span>
+                          {user?.role === "super_admin" && (
+                            <button
+                              className="text-red-600 font-bold hover:underline"
+                              onClick={async () => {
+                                if (!confirm("مسح بريد دخول بوابة الويب لهذا المحل؟")) return;
+                                const r = await dashPost("/dash/clearStoreEmail", { storeId: v._id });
+                                if (r?.status) alert("تم المسح");
+                                else alert("فشل");
+                              }}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </td>
 
                     <td className="px-6 py-5">

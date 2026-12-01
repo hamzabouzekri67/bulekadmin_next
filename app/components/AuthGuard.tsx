@@ -6,7 +6,8 @@ import { Preferences } from "@capacitor/preferences";
 import { useUser } from "../context/UserContext"; // عدّل المسار حسب مكان الملف
 
 // ===== إعدادات المسارات =====
-const PUBLIC_ROUTES = ["/login", "/forgot-password"];
+// /shop: بوابة المحل (دخولها الخاص بالبريد — app/shop/layout.tsx)
+const PUBLIC_ROUTES = ["/login", "/forgot-password", "/shop"];
 
 const ROLE_HOME: Record<string, string> = {
   store_owner: "/dashboard/store-owner/recharge",
@@ -54,7 +55,8 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   // حتى لا تُفكَّك الصفحة (وهذا ما كان يسبب الريفريش ورجوع scroll)
   const [hasToken, setHasToken] = useState<boolean | null>(null);
 
-  const isPublic = PUBLIC_ROUTES.some((p) => matches(pathname, p));
+  const isPublic =
+    PUBLIC_ROUTES.some((p) => matches(pathname, p)) || (typeof window !== "undefined" && /^store\./i.test(window.location.hostname));
   const isRoot = pathname === "/";
   const role = user?.role;
 
@@ -73,7 +75,10 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
 
   // 2) الوجهة حسب الدور (تُحسب أثناء الرسم لمنع وميض الصفحات الممنوعة)
   let redirectTo: string | null = null;
-  if (hasToken && role) {
+  // بوابة المحل (/shop) مستقلة: أدمين مسجّل لا يُحوَّل منها
+  // على store.bulekeats.com كل المسارات للبوابة (المسار في المتصفح بلا /shop)
+  const isShop = matches(pathname, "/shop") || (typeof window !== "undefined" && /^store\./i.test(window.location.hostname));
+  if (hasToken && role && !isShop) {
     if (isPublic || isRoot || !isAllowed(role, pathname)) {
       redirectTo = ROLE_HOME[role] ?? "/login";
     }

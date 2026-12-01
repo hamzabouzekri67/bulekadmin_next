@@ -277,6 +277,12 @@ export default function AppBar() {
       roles: ["super_admin"],
     },
     {
+      href: "/dashboard/store-deliveries",
+      label: t("nav.storeDeliveries"),
+      icon: <Package size={20} />,
+      roles: ["admin", "super_admin"],
+    },
+    {
       href: "/dashboard/store-radius",
       label: t("nav.storeRadius"),
       icon: <Radar size={20} />,

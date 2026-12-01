@@ -1,8 +1,72 @@
 {
   "rewrites": [
     {
+      "source": "/index.txt",
+      "has": [
+        {
+          "type": "host",
+          "value": "store.bulekeats.com"
+        }
+      ],
+      "destination": "/shop.txt"
+    },
+    {
+      "source": "/:path((?!_next/|shop).*)\\.txt",
+      "has": [
+        {
+          "type": "host",
+          "value": "store.bulekeats.com"
+        }
+      ],
+      "destination": "/shop/:path.txt"
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "store.bulekeats.com"
+        }
+      ],
+      "destination": "/shop"
+    },
+    {
+      "source": "/:path((?!_next/|shop|api/|favicon|.*\\.).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "store.bulekeats.com"
+        }
+      ],
+      "destination": "/shop/:path"
+    },
+    {
       "source": "/api/:path*",
       "destination": "https://api.admin.bulekeats.com/api/:path*"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/shop/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "store.bulekeats.com"
+        }
+      ],
+      "destination": "/:path*",
+      "permanent": false
+    },
+    {
+      "source": "/shop",
+      "has": [
+        {
+          "type": "host",
+          "value": "store.bulekeats.com"
+        }
+      ],
+      "destination": "/",
+      "permanent": false
     }
   ]
 }

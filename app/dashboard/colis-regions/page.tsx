@@ -58,6 +58,8 @@ interface ColisRegion {
   freeWaitMinutes: number | string;
   waitingRate: number | string;
   distanceMode: "road" | "straight";
+  /** طلب سائق من المحل (bulek_backend service/store_delivery.ts) */
+  storeDelivery?: StoreDelivery;
   openTime: string;
   closeTime: string;
   currency: string;
@@ -65,6 +67,34 @@ interface ColisRegion {
   options: Vehicle[];
   updatedAt?: string | null;
 }
+
+interface StoreDelivery {
+  enabled: boolean;
+  minPrice: number | string;
+  storeCommissionType: "percent" | "fixed";
+  storeCommissionValue: number | string;
+  driverCommissionType: "percent" | "fixed";
+  driverCommissionValue: number | string;
+  waveSize?: number | string;
+  offerSeconds?: number | string;
+  counterMaxPct?: number | string;
+  cancelFee?: number | string;
+  cancelMinMeters?: number | string;
+}
+
+const EMPTY_SD: StoreDelivery = {
+  enabled: false,
+  minPrice: 0,
+  storeCommissionType: "fixed",
+  storeCommissionValue: 0,
+  driverCommissionType: "fixed",
+  driverCommissionValue: 0,
+  waveSize: 5,
+  offerSeconds: 60,
+  counterMaxPct: 100,
+  cancelFee: 100,
+  cancelMinMeters: 300,
+};
 
 const EMPTY: ColisRegion = {
   country: "",
@@ -608,6 +638,12 @@ function Editor({
             </Field>
           </div>
 
+          <StoreDeliveryEditor
+            value={r.storeDelivery ?? EMPTY_SD}
+            currency={r.currency}
+            onChange={(v) => set("storeDelivery", v)}
+          />
+
           <div className="mt-3 grid sm:grid-cols-2 gap-3">
             <Field
               label={tx("طريقة حساب المسافة", "Calcul de la distance")}
@@ -861,5 +897,100 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <h3 className="text-sm font-black text-gray-800 mb-3 pb-2 border-b border-gray-100">{title}</h3>
       {children}
     </section>
+  );
+}
+
+
+/** طلب سائق من المحل: تفعيل، أدنى سعر، عمولة المحل (من البضاعة) وعمولة السائق (من التوصيل) */
+function StoreDeliveryEditor({
+  value: sd,
+  currency,
+  onChange,
+}: {
+  value: StoreDelivery;
+  currency: string;
+  onChange: (v: StoreDelivery) => void;
+}) {
+  const set = <K extends keyof StoreDelivery>(k: K, v: StoreDelivery[K]) => onChange({ ...sd, [k]: v });
+  const num = (v: unknown) => Math.max(0, Number(v) || 0);
+  const calc = (type: string, value: unknown, base: number) =>
+    Math.min(base, type === "percent" ? Math.round((base * Math.min(100, num(value))) / 100) : Math.round(num(value)));
+  // مثال حي: بضاعة 1000 وتوصيل 300
+  const store = calc(sd.storeCommissionType, sd.storeCommissionValue, 1000);
+  const driver = calc(sd.driverCommissionType, sd.driverCommissionValue, 300);
+  const commission = (k: "store" | "driver", label: string, hint: string) => {
+    const typeKey = `${k}CommissionType` as const;
+    const valueKey = `${k}CommissionValue` as const;
+    return (
+      <label className="block">
+        <span className="block text-xs font-bold text-gray-600 mb-1">{label}</span>
+        <div className="flex gap-2">
+          <select
+            className={`${inputCls} w-28`}
+            value={sd[typeKey]}
+            onChange={(e) => set(typeKey, e.target.value === "percent" ? "percent" : "fixed")}
+          >
+            <option value="fixed">{currency}</option>
+            <option value="percent">%</option>
+          </select>
+          <input
+            type="number"
+            min={0}
+            max={sd[typeKey] === "percent" ? 100 : undefined}
+            className={inputCls}
+            value={sd[valueKey]}
+            onChange={(e) => set(valueKey, e.target.value)}
+          />
+        </div>
+        <span className="block text-[11px] text-gray-400 mt-1">{hint}</span>
+      </label>
+    );
+  };
+  return (
+    <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/40 p-4" dir="rtl">
+      <label className="flex items-center gap-2 font-bold text-sm text-gray-800">
+        <input type="checkbox" checked={sd.enabled} onChange={(e) => set("enabled", e.target.checked)} />
+        🏪 طلبات المحلات (المحل يطلب سائقاً لطلبية خارج التطبيق)
+      </label>
+      {sd.enabled && (
+        <>
+          <div className="mt-3 grid sm:grid-cols-3 gap-3">
+            <label className="block">
+              <span className="block text-xs font-bold text-gray-600 mb-1">أدنى سعر توصيل يضعه المحل</span>
+              <input type="number" min={0} className={inputCls} value={sd.minPrice} onChange={(e) => set("minPrice", e.target.value)} />
+              <span className="block text-[11px] text-gray-400 mt-1">0 = الحد الأدنى للطرود أعلاه</span>
+            </label>
+            {commission("store", "عمولة المحل (من مبلغ البضاعة)", "تُطرح مما يدفعه السائق للمحل")}
+            {commission("driver", "عمولة السائق (من سعر التوصيل)", "تُخصم من رصيد السائق عند التسليم")}
+          </div>
+          <div className="mt-3 grid sm:grid-cols-5 gap-3">
+            {(
+              [
+                ["waveSize", "سائقون في كل موجة", 5],
+                ["offerSeconds", "مدة العرض (ثانية)", 60],
+                ["counterMaxPct", "أقصى عرض سائق (% فوق سعر المحل)", 100],
+                ["cancelFee", `تعويض إلغاء المحل (${currency})`, 100],
+                ["cancelMinMeters", "يُعوَّض إن قطع السائق (متر)", 300],
+              ] as const
+            ).map(([k, label, def]) => (
+              <label key={k} className="block">
+                <span className="block text-xs font-bold text-gray-600 mb-1">{label}</span>
+                <input
+                  type="number"
+                  min={0}
+                  className={inputCls}
+                  value={sd[k] ?? def}
+                  onChange={(e) => set(k, e.target.value)}
+                />
+              </label>
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-gray-600 bg-white rounded-xl px-3 py-2 border border-gray-100">
+            مثال: بضاعة 1000 + توصيل 300 → السائق يدفع للمحل <b>{1000 - store}</b>، يحصّل من الزبون <b>1300</b>،
+            ويُخصم من رصيده عند التسليم <b>{store + driver}</b> {currency} ({store} عمولة المحل + {driver} عمولة السائق).
+          </p>
+        </>
+      )}
+    </div>
   );
 }
