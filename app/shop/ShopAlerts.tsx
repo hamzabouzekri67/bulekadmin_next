@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { shopHref, shopPath, shopPost } from "@/lib/shopApi";
 import { useShop } from "./ShopContext";
+import { sounds } from "./shopSounds";
 
 /**
  * تنبيهات البوابة في كل الصفحات (ليس صفحة الطلبات فقط):
@@ -170,7 +171,13 @@ export function ShopAlerts({ children }: { children: React.ReactNode }) {
       const x = SD_TEXT[String(d?.event)];
       if (!x) return;
       const text = x[lang];
-      tone(x.urgent ? [988, 1319, 988] : [784, 1047], 0.16);
+      const custom = sounds.get("sd");
+      if (custom) {
+        // صوت المحل المخصّص (مرة واحدة)
+        const a = new Audio(custom.url);
+        a.volume = sounds.volume("sd");
+        void a.play().catch(() => tone([784, 1047], 0.16));
+      } else tone(x.urgent ? [988, 1319, 988] : [784, 1047], 0.16);
       showBanner(x.icon, text, "/shop/delivery");
       notify(lang === "ar" ? "طلب سائق" : "Livreur", text, "/shop/delivery");
     };
@@ -182,18 +189,41 @@ export function ShopAlerts({ children }: { children: React.ReactNode }) {
   }, [socket, reload, lang, tone, showBanner, notify]);
 
   // ── رنين متكرر ما دامت هناك طلبيات جديدة لم تُفتح ──
+  const custom = useRef<HTMLAudioElement | null>(null);
   useEffect(() => {
+    const stop = () => {
+      if (loop.current) clearInterval(loop.current);
+      loop.current = null;
+      custom.current?.pause();
+      custom.current = null;
+    };
     if (fresh.size && unlocked) {
-      if (!loop.current) {
+      if (loop.current || custom.current) return;
+      const mine = sounds.get("order");
+      if (mine) {
+        // صوت المحل المخصّص: يتكرر حتى تُفتح الطلبية
+        const a = new Audio(mine.url);
+        a.loop = true;
+        a.volume = sounds.volume("order");
+        custom.current = a;
+        void a.play().catch(() => {
+          custom.current = null;
+          tone([880, 1175]);
+          loop.current = setInterval(() => tone([880, 1175]), 1600);
+        });
+      } else {
         tone([880, 1175]);
         loop.current = setInterval(() => tone([880, 1175]), 1600);
       }
-    } else if (loop.current) {
-      clearInterval(loop.current);
-      loop.current = null;
-    }
+    } else stop();
   }, [fresh, unlocked, tone]);
-  useEffect(() => () => void (loop.current && clearInterval(loop.current)), []);
+  useEffect(
+    () => () => {
+      if (loop.current) clearInterval(loop.current);
+      custom.current?.pause();
+    },
+    [],
+  );
 
   // عدّاد في عنوان التبويب
   useEffect(() => {

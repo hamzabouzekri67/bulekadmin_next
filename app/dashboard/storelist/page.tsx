@@ -69,6 +69,9 @@ export default function ListStore() {
   const [storeData, setStoreData] = useState<StoreData[]>([]);
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
+  // متاجر بلا موقع / خارج مدينتها (web_backend service/store_location_issues.ts)
+  const [locIssues, setLocIssues] = useState<Record<string, { issue: "no_location" | "outside_city"; distanceKm?: number }>>({});
+  const [onlyLocIssues, setOnlyLocIssues] = useState(false);
   const [catalog, setCatalog] = useState<TagCategory[]>([]);
   const [tagCatalog, setTagCatalog] = useState<StoreTag[]>([]);
   const [editTags, setEditTags] = useState<ChosenTag[]>([]);
@@ -95,6 +98,9 @@ export default function ListStore() {
   useEffect(() => {
     if (!user) return;
     GetStoreList(user, activeTab, setStoreData, router);
+    dashPost<{ storeId: string; issue: "no_location" | "outside_city"; distanceKm?: number }[]>("/dash/storeLocationIssues").then((r) => {
+      if (r?.status && Array.isArray(r.result)) setLocIssues(Object.fromEntries(r.result.map((x) => [x.storeId, x])));
+    });
   }, [user, activeTab]);
 
   const filteredStores = useMemo(() => {
@@ -102,9 +108,11 @@ export default function ListStore() {
       const name = store.nameEtabliss?.toLowerCase() || "";
       const phone = store.phoneNumber?.toString() || "";
       const query = searchQuery.toLowerCase();
+      if (onlyLocIssues && !locIssues[store._id]) return false;
       return name.includes(query) || phone.includes(query);
     });
-  }, [storeData, searchQuery]);
+  }, [storeData, searchQuery, onlyLocIssues, locIssues]);
+  const locIssueCount = useMemo(() => storeData.filter((s) => locIssues[s._id]).length, [storeData, locIssues]);
 
   const storeGroups = useMemo(() => {
     const groups = new Map<
@@ -408,6 +416,16 @@ export default function ListStore() {
             />
           </div>
           <div className="flex w-full lg:w-auto border-t lg:border-t-0 lg:border-l border-gray-100">
+            {locIssueCount > 0 && (
+              <button
+                onClick={() => setOnlyLocIssues(!onlyLocIssues)}
+                className={`flex items-center gap-2 px-5 py-4 text-sm font-bold transition-colors ${
+                  onlyLocIssues ? "bg-red-600 text-white" : "text-red-600 hover:bg-red-50"
+                }`}
+              >
+                📍 مواقع خاطئة ({locIssueCount})
+              </button>
+            )}
             <button className="flex items-center gap-3 px-8 py-4 text-sm font-bold hover:bg-gray-50 transition-colors text-black">
               <Filter size={18} className="text-red-600" />
               <span className="uppercase tracking-widest">Filtres</span>
@@ -469,6 +487,20 @@ export default function ListStore() {
                           <div className="font-bold text-base text-black">
                             {v.nameEtabliss}
                           </div>
+                          {locIssues[v._id] && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditDialog(v)}
+                              title="عدّل الموقع من نافذة التعديل"
+                              className={`mt-1 text-[11px] font-black px-2 py-0.5 ${
+                                locIssues[v._id].issue === "no_location" ? "bg-red-600 text-white" : "bg-orange-500 text-white"
+                              }`}
+                            >
+                              {locIssues[v._id].issue === "no_location"
+                                ? "🔴 بلا موقع — حدّده"
+                                : `🟠 خارج مدينته (${locIssues[v._id].distanceKm} كم) — صحّحه`}
+                            </button>
+                          )}
                           <div className="mt-1 flex flex-wrap items-center gap-1">
                             {user?.role === "admin" || user?.role === "super_admin" ? (
                               <button
