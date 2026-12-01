@@ -24,6 +24,7 @@ import {
 import { useUser } from "@/app/context/UserContext";
 import { dashPost } from "@/lib/dashApi";
 import StoreLocationPicker from "./StoreLocationPicker";
+import StoreImagePicker from "./StoreImagePicker";
 import { StoreData, Workday } from "@/app/types/store";
 import { listTagCatalog, type StoreTag, type TagCategory } from "../tags/api/tags";
 import { useRouter } from "next/navigation";
@@ -761,6 +762,17 @@ export default function ListStore() {
                   />
                 </div>
               </div>
+
+              {selectedStore && (
+                <StoreImagePicker
+                  storeId={selectedStore._id}
+                  image={selectedStore.image}
+                  onChanged={(url) => {
+                    setSelectedStore((cur) => (cur ? ({ ...cur, image: url } as StoreData) : cur));
+                    setStoreData((prev) => prev.map((s) => (s._id === selectedStore._id ? ({ ...s, image: url } as StoreData) : s)));
+                  }}
+                />
+              )}
 
               <StoreLocationPicker
                 value={editLoc}
