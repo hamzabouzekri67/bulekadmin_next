@@ -277,6 +277,12 @@ export default function AppBar() {
       roles: ["super_admin"],
     },
     {
+      href: "/dashboard/driver-request-stats",
+      label: t("nav.driverRequestStats"),
+      icon: <Package size={20} />,
+      roles: ["super_admin"],
+    },
+    {
       href: "/dashboard/store-deliveries",
       label: t("nav.storeDeliveries"),
       icon: <Package size={20} />,

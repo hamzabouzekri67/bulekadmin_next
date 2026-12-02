@@ -177,3 +177,19 @@ export const ERR: Record<Lang, Record<string, string>> = {
     ACCOUNT_DISABLED: "Compte désactivé",
   },
 };
+
+/** اللغة الحالية للبوابة (المحفوظة) — لدوال العرض خارج المكوّنات */
+export function currentLang(): Lang {
+  try {
+    return localStorage.getItem("shopLang") === "fr" ? "fr" : "ar";
+  } catch {
+    return "ar";
+  }
+}
+
+/** رمز العملة من الخادم (DZD) → «دج» بالعربية، «DA» بالفرنسية */
+export function curLabel(code: unknown, lang: Lang = currentLang()): string {
+  const c = String(code ?? "DZD").trim().toUpperCase();
+  if (c === "DZD") return lang === "ar" ? "دج" : "DA";
+  return c;
+}

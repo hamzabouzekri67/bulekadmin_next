@@ -1,5 +1,6 @@
 "use client";
 
+import { curLabel } from "./i18n";
 import { useEffect, useState } from "react";
 import { shopPost } from "@/lib/shopApi";
 import { useShop } from "./ShopContext";
@@ -13,7 +14,7 @@ import { useAlerts } from "./ShopAlerts";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- شكل بيانات الخادم (تطبيق المحل) مرن
 type Any = Record<string, any>;
 const n = (v: unknown) => Number(v) || 0;
-const money = (v: unknown, c = "DZD") => `${n(v).toLocaleString("fr-DZ")} ${c}`;
+const money = (v: unknown, c = "DZD") => `${n(v).toLocaleString("fr-DZ")} ${curLabel(c)}`;
 /** مبلغ المحل: الصافي إن حُفظ، ثم إجمالي الطلبية، ثم مجموع أسعار المنتجات (طلبيات قديمة بلا مبالغ محفوظة) */
 const storeAmount = (o: Any) => {
   for (const k of ["restaurantNetAmount", "totalOrderPrice", "originalFoodTotal"]) if (n(o[k]) > 0) return n(o[k]);

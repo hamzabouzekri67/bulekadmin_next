@@ -28,7 +28,7 @@ export async function listHomeAds() {
 }
 
 /** إنشاء أو تعديل (form.id). الصورة مطلوبة عند الإنشاء فقط. */
-export async function saveHomeAd(form: HomeAdForm, image: File | null) {
+export async function saveHomeAd(form: HomeAdForm, image: File | null, cover: File | null = null) {
   const data = new FormData();
   if (form.id) data.append("id", form.id);
   // الكائنات تُرسل JSON (FormData يحمل نصوصاً فقط)
@@ -38,6 +38,7 @@ export async function saveHomeAd(form: HomeAdForm, image: File | null) {
   data.append("badgeText", JSON.stringify(form.badgeText));
   data.append("sections", JSON.stringify(form.sections));
   data.append("target", form.target);
+  data.append("layout", form.layout);
   data.append("targetStoreId", form.target === "store" ? form.targetStoreId : "");
   data.append("targetStoreName", form.target === "store" ? form.targetStoreName : "");
   data.append("bgColor", form.bgColor);
@@ -55,6 +56,7 @@ export async function saveHomeAd(form: HomeAdForm, image: File | null) {
       : "",
   );
   if (image) data.append("adImage", image);
+  if (cover) data.append("coverImage", cover);
 
   return request<HomeAd>(SAVE, { method: "POST", headers: await authHeader(), body: data });
 }

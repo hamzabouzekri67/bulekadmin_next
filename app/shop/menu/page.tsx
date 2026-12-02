@@ -1,5 +1,6 @@
 "use client";
 
+import { curLabel } from "../i18n";
 import { useCallback, useEffect, useState } from "react";
 import { compressImage, shopPost, shopUpload } from "@/lib/shopApi";
 import { useShop } from "../ShopContext";
@@ -181,7 +182,7 @@ export default function ShopMenu() {
                     </div>
                     <div className="mt-auto pt-3 flex items-center gap-2">
                       <span className="text-sm font-extrabold bg-[#E7F5EA] text-[#1E6B33] rounded-lg px-2 py-0.5">
-                        {p.price} {p.currency ?? "DZD"}
+                        {p.price} {curLabel(p.currency)}
                       </span>
                       <button onClick={() => setEdit(p)} className="ms-auto text-xs font-bold px-3 py-1.5 rounded-full border border-[#191a1d]">
                         {t("edit")}

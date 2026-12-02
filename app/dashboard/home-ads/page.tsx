@@ -49,6 +49,7 @@ const emptyForm = (): HomeAdForm => ({
   buttonTextColor: "#1F1F1F",
   sections: [newSection()],
   target: "offers",
+  layout: "hero",
   targetStoreId: "",
   targetStoreName: "",
   order: "0",
@@ -144,6 +145,10 @@ export default function HomeAdsPage() {
   const [lang, setLang] = useState<Lang>("ar");
   const [image, setImage] = useState<File | null>(null);
   const [existingImage, setExistingImage] = useState("");
+  // صورة الغلاف (layout = cover) — منفصلة عن صورة الشريط
+  const [cover, setCover] = useState<File | null>(null);
+  const [existingCover, setExistingCover] = useState("");
+  const previewCover = useMemo(() => (cover ? URL.createObjectURL(cover) : existingCover), [cover, existingCover]);
   const [saving, setSaving] = useState(false);
 
   // اختيار المنتجات: متجر ← منتجاته
@@ -378,6 +383,8 @@ export default function HomeAdsPage() {
     setForm(emptyForm());
     setImage(null);
     setExistingImage("");
+    setCover(null);
+    setExistingCover("");
     setLang("ar");
     setActiveSection(0);
   };
@@ -395,6 +402,7 @@ export default function HomeAdsPage() {
       buttonTextColor: ad.buttonTextColor || "#1F1F1F",
       sections: sectionsOf(ad),
       target: ad.target === "store" ? "store" : "offers",
+      layout: ad.layout === "cover" ? "cover" : "hero",
       targetStoreId: ad.targetStoreId ? String(ad.targetStoreId) : "",
       targetStoreName: ad.targetStoreName ?? "",
       order: String(ad.order ?? 0),
@@ -407,6 +415,8 @@ export default function HomeAdsPage() {
     });
     setImage(null);
     setExistingImage(ad.imageUrl || "");
+    setCover(null);
+    setExistingCover(ad.coverUrl || "");
     setActiveSection(0);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -447,13 +457,17 @@ export default function HomeAdsPage() {
       });
       return;
     }
-    if (!form.id && !image) {
+    if (form.layout === "cover" && !cover && !existingCover) {
+      setNotice({ ok: false, text: "صورة الغلاف مطلوبة" });
+      return;
+    }
+    if (!form.id && form.layout !== "cover" && !image) {
       setNotice({ ok: false, text: "الصورة مطلوبة" });
       return;
     }
     setSaving(true);
     try {
-      const data = await saveHomeAd(form, image);
+      const data = await saveHomeAd(form, image, cover);
       setNotice({ ok: Boolean(data.status), text: data.message || "save failed" });
       if (data.status) {
         resetForm();
@@ -715,6 +729,46 @@ export default function HomeAdsPage() {
                     تخفيضات منتجات الإعلان تُطبق في هذه الأوقات فقط. يعمل مع تاريخي البداية والنهاية إن حُددا.
                   </p>
                 </>
+              )}
+            </div>
+
+            {/* شكل العرض في الرئيسية */}
+            <div className="border border-gray-100 rounded-xl p-3 space-y-3">
+              <p className="text-sm font-bold text-gray-800">شكل الإعلان في الرئيسية</p>
+              <div className="grid sm:grid-cols-2 gap-2">
+                {(
+                  [
+                    ["hero", "🖼️ شريط أعلى الرئيسية", "البطاقة الملوّنة الحالية بالعنوان والزر"],
+                    ["cover", "🛍️ غلاف + منتجات", "قسم مستقل: صورة غلاف عريضة وتحتها شريط منتجات الإعلان مع زر +"],
+                  ] as const
+                ).map(([key, label, hint]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, layout: key }))}
+                    className={`text-start p-3 rounded-xl border ${form.layout === key ? "border-red-600 bg-red-50" : "border-gray-200 bg-white"}`}
+                  >
+                    <p className="text-sm font-bold">{label}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">{hint}</p>
+                  </button>
+                ))}
+              </div>
+              {form.layout === "cover" && (
+                <div className="space-y-2">
+                  <label className="block">
+                    <span className="block text-xs font-bold text-gray-700 mb-1">صورة الغلاف * (عريضة 2:1، مثلاً 1200×600)</span>
+                    <input type="file" accept="image/*" className={inputClass} onChange={(e) => setCover(e.target.files?.[0] ?? null)} />
+                  </label>
+                  {previewCover && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={previewCover} alt="" className="w-full max-w-md aspect-[2/1] object-cover rounded-xl border border-gray-200" />
+                  )}
+                </div>
+              )}
+              {form.layout === "cover" && (
+                <p className="text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
+                  صورة الغلاف منفصلة عن صورة الشريط. تظهر أول 12 منتجاً قريباً من الزبون، والضغط على الغلاف يفتح {form.target === "store" ? "المتجر" : "صفحة العروض كاملة"}.
+                </p>
               )}
             </div>
 
@@ -1134,6 +1188,7 @@ export default function HomeAdsPage() {
                   <div className="flex items-center justify-between gap-2 pt-2">
                     <div className="text-xs text-gray-500">
                       {adItemCount(ad)} منتج · ترتيب {ad.order ?? 0}
+                      {ad.layout === "cover" && <span className="ms-2 inline-block rounded bg-red-50 text-red-700 px-1.5 text-[11px] font-bold">🛍️ غلاف + منتجات</span>}
                       <br />
                       {ad.target === "store" ? (
                         <span className="font-semibold text-gray-700">

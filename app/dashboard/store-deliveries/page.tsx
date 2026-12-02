@@ -13,17 +13,58 @@ interface Row {
   reason: string | null;
   createdAt: string;
   store: { name: string; debt: number };
-  customer: { name: string; phone: string };
+  requester?: "store" | "client";
+  mode?: "errand" | "send" | null;
+  client?: { name: string; phone: string; debt: number } | null;
+  pickup?: { name: string; phone: string; address?: string; coordinates?: number[] | null };
+  errand?: { list?: string; photo?: string; budget?: number; anyShop?: boolean; shopName?: string; actualGoods?: number | null; receiptPhoto?: string; receiptType?: "receipt" | "goods" } | null;
+  send?: { desc?: string; photo?: string; size?: string; payer?: "sender" | "receiver" } | null;
+  customer: { name: string; phone: string; address?: string; notes?: string; coordinates?: number[] | null };
   driver: string | null;
+  driverInfo?: { id: string; phone: string; balance: number } | null;
+  steps?: Record<string, boolean>;
+  problem?: { open: boolean; reason: string; note?: string; at: string } | null;
+  vehicleType?: string;
+  distanceKm?: number | null;
+  acceptedAt?: string | null;
+  completedAt?: string | null;
+  rejectedAt?: string | null;
   goodsAmount: number;
   price: number;
   suggestedPrice: number | null;
   currency: string;
-  money: { payStore: number; collect: number; driverOwes: number; storeCommission: number; driverCommission: number } | null;
+  money: { payStore: number; collect: number; driverOwes: number; storeCommission: number; driverCommission: number; serviceFee?: number } | null;
   offers: { driver: string; price: number; status: string; at: string }[];
   priceHistory: { price: number; by: string; at: string }[];
-  cancel: { fee: number; meters: number; reason?: string } | null;
+  cancel: { fee: number; meters: number; reason?: string; by?: string; chargeTo?: string } | null;
 }
+
+const PROBLEM: Record<string, string> = {
+  no_answer: "📵 الزبون لا يرد",
+  wrong_address: "📍 العنوان خاطئ",
+  shop_closed: "🔒 المحل مغلق",
+  not_available: "🚫 المنتجات غير متوفرة",
+  vehicle: "🛵 عطل / طارئ",
+  other: "❓ سبب آخر",
+};
+const STEPS: [string, string][] = [
+  ["ACCEPTED", "قبول"],
+  ["AT_STORE", "عند المحل"],
+  ["BOUGHT", "اشترى"],
+  ["PICKED_UP", "استلم"],
+  ["AT_CUSTOMER", "عند الزبون"],
+  ["DELIVERED", "سُلّم"],
+];
+const CANCEL_ERR: Record<string, string> = {
+  REASON_REQUIRED: "اكتب سبب الإلغاء",
+  INVALID_AMOUNT: "مبلغ غير صالح",
+  NO_DRIVER: "لا سائق مُسند لتعويضه",
+  INVALID_CHARGE: "اختيار غير صالح لمن يتحمل التعويض",
+  NOT_CANCELLABLE: "الطلب انتهى أو تغيّرت حالته — حدّث الصفحة",
+  FORBIDDEN: "لا صلاحية على هذه المنطقة",
+  NOT_FOUND: "الطلب غير موجود",
+};
+const mapLink = (c?: number[] | null) => (c && c.length === 2 ? `https://maps.google.com/?q=${c[1]},${c[0]}` : null);
 
 const STATUS: Record<string, [string, string]> = {
   pending: ["نبحث عن سائق", "bg-blue-50 text-blue-700"],
@@ -37,22 +78,36 @@ const BY: Record<string, string> = { store: "المحل", driver: "عرض سائ
 export default function StoreDeliveriesPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [status, setStatus] = useState("");
+  // محلات (طلب سائق من المحل) أو زبائن (Bulek Eats: اشتري لي / أرسل شيئاً)
+  const [who, setWho] = useState<"store" | "client">("store");
+  const [mode, setMode] = useState("");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  // بلاغات السائقين + نافذة الإلغاء
+  const [onlyProblems, setOnlyProblems] = useState(false);
+  const [openProblems, setOpenProblems] = useState(0);
+  const [cancelRow, setCancelRow] = useState<Row | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const r = await dashPost<{ rows: Row[]; pages: number }>("/dash/storeDeliveries", { status, page });
+    const r = await dashPost<{ rows: Row[]; pages: number; openProblems?: number }>("/dash/storeDeliveries", {
+      status,
+      page,
+      requester: who,
+      mode: who === "client" ? mode : "",
+      problem: onlyProblems,
+    });
     setLoading(false);
     if (r?.status && r.result) {
       setRows(r.result.rows);
       setPages(r.result.pages);
+      setOpenProblems(r.result.openProblems ?? 0);
       setError("");
     } else setError(r?.code === "FORBIDDEN" ? "لا صلاحية على هذه المنطقة" : "فشل التحميل");
-  }, [status, page]);
+  }, [status, page, who, mode, onlyProblems]);
 
   useEffect(() => {
     load();
@@ -61,7 +116,45 @@ export default function StoreDeliveriesPage() {
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto" dir="rtl">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h1 className="text-xl font-black text-gray-900">🏪 طلبات سائقي المحلات</h1>
+        <h1 className="text-xl font-black text-gray-900">{who === "store" ? "🏪 طلبات سائقي المحلات" : "🛍️ طلبات سائقي الزبائن"}</h1>
+        <div className="flex bg-white border border-gray-200 rounded-full p-1">
+          {(["store", "client"] as const).map((k) => (
+            <button
+              key={k}
+              onClick={() => {
+                setWho(k);
+                setPage(1);
+                setOpen(null);
+              }}
+              className={`px-4 py-1.5 rounded-full text-sm font-bold ${who === k ? "bg-black text-white" : "text-gray-600"}`}
+            >
+              {k === "store" ? "محلات" : "زبائن"}
+            </button>
+          ))}
+        </div>
+        {who === "client" && (
+          <select
+            className="bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm"
+            value={mode}
+            onChange={(e) => {
+              setPage(1);
+              setMode(e.target.value);
+            }}
+          >
+            <option value="">كل الأنواع</option>
+            <option value="errand">🛍️ اشتري لي</option>
+            <option value="send">📦 أرسل شيئاً</option>
+          </select>
+        )}
+        <button
+          onClick={() => {
+            setPage(1);
+            setOnlyProblems(!onlyProblems);
+          }}
+          className={`px-3 py-2 rounded-xl text-sm font-bold border ${onlyProblems ? "bg-orange-600 text-white border-orange-600" : "bg-white border-gray-200 text-orange-700"}`}
+        >
+          ⚠️ بلاغات السائقين{openProblems > 0 ? ` (${openProblems})` : ""}
+        </button>
         <select
           className="bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm"
           value={status}
@@ -88,18 +181,30 @@ export default function StoreDeliveriesPage() {
           {rows.map((o) => {
             const [label, cls] = STATUS[o.status] ?? [o.status, "bg-gray-100"];
             const why =
-              o.status === "rejected" ? (o.reason === "STORE_CANCELLED" ? "ألغاها المحل" : o.reason === "ORDER_IGNORED" ? "لا سائق" : o.reason) : null;
+              o.status === "rejected" ? (o.reason === "STORE_CANCELLED" ? (o.requester === "client" ? "ألغاها الزبون" : "ألغاها المحل") : o.reason === "ORDER_IGNORED" ? "لا سائق" : o.reason === "ADMIN_CANCELLED" ? "ألغتها الإدارة" : o.reason) : null;
+            const active = ["pending", "prepare", "pickup"].includes(o.status);
             return (
               <div key={o._id} className="bg-white rounded-2xl border border-gray-100 p-3">
                 <button className="w-full text-right" onClick={() => setOpen(open === o._id ? null : o._id)}>
                   <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="font-bold text-gray-900">{o.store.name}</span>
+                    {o.requester === "client" ? (
+                      <span className="font-bold text-gray-900">
+                        {o.mode === "errand" ? "🛍️" : "📦"} {o.client?.name || "زبون"} · {o.pickup?.name}
+                      </span>
+                    ) : (
+                      <span className="font-bold text-gray-900">{o.store.name}</span>
+                    )}
                     <span className="text-gray-400">→</span>
                     <span>{o.customer.name}</span>
                     <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${cls}`}>
                       {label}
                       {why ? ` · ${why}` : ""}
                     </span>
+                    {o.problem?.open && (
+                      <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-orange-100 text-orange-700">
+                        ⚠️ {PROBLEM[o.problem.reason] ?? o.problem.reason}
+                      </span>
+                    )}
                     <span className="mr-auto text-xs text-gray-400">
                       #{o.TrackingId} · {o.ville} · {new Date(o.createdAt).toLocaleString("ar-DZ")}
                     </span>
@@ -116,7 +221,103 @@ export default function StoreDeliveriesPage() {
                   </div>
                 </button>
                 {open === o._id && (
-                  <div className="mt-3 grid md:grid-cols-3 gap-3 text-xs">
+                  <div className="mt-3 space-y-3 text-xs">
+                    {o.problem?.open && (
+                      <div className="rounded-xl border border-orange-200 bg-orange-50 p-3 flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-orange-800">⚠️ بلاغ السائق: {PROBLEM[o.problem.reason] ?? o.problem.reason}</span>
+                        {o.problem.note && <span className="text-orange-900">— {o.problem.note}</span>}
+                        <span className="text-orange-600">{new Date(o.problem.at).toLocaleString("ar-DZ")}</span>
+                        <button
+                          className="ms-auto px-3 py-1 rounded-lg bg-white border border-orange-300 font-bold text-orange-700"
+                          onClick={async () => {
+                            const r = await dashPost("/dash/resolveStoreDeliveryProblem", { orderId: o._id });
+                            if (r?.status) load();
+                          }}
+                        >
+                          ✔️ تمت المعالجة (الطلب يستمر)
+                        </button>
+                      </div>
+                    )}
+                    {/* كل الأطراف والمراحل */}
+                    <div className="grid md:grid-cols-3 gap-3">
+                      <div className="bg-gray-50 rounded-xl p-3 space-y-1">
+                        <p className="font-bold text-gray-700">🛵 السائق</p>
+                        {o.driverInfo ? (
+                          <>
+                            <p>{o.driver}</p>
+                            <p>
+                              <a href={`tel:${o.driverInfo.phone}`} dir="ltr" className="text-blue-600">
+                                {o.driverInfo.phone}
+                              </a>
+                            </p>
+                            <p>الرصيد: {o.driverInfo.balance}</p>
+                          </>
+                        ) : (
+                          <p className="text-gray-400">لم يُسند</p>
+                        )}
+                        <p className="pt-1">
+                          المركبة: {o.vehicleType || "—"} · {o.distanceKm ?? "—"} كم
+                        </p>
+                      </div>
+                      <div className="bg-gray-50 rounded-xl p-3 space-y-1">
+                        <p className="font-bold text-gray-700">📍 الاستلام ← التوصيل</p>
+                        <p>
+                          {o.pickup?.name}
+                          {o.pickup?.phone ? (
+                            <>
+                              {" "}
+                              · <span dir="ltr">{o.pickup.phone}</span>
+                            </>
+                          ) : null}
+                        </p>
+                        {o.pickup?.address && <p className="text-gray-500">{o.pickup.address}</p>}
+                        {mapLink(o.pickup?.coordinates) && (
+                          <a href={mapLink(o.pickup?.coordinates)!} target="_blank" rel="noreferrer" className="text-blue-600 underline">
+                            خريطة الاستلام
+                          </a>
+                        )}
+                        <p className="pt-1">
+                          {o.customer.name} · <span dir="ltr">{o.customer.phone}</span>
+                        </p>
+                        {o.customer.address && <p className="text-gray-500">{o.customer.address}</p>}
+                        {o.customer.notes && <p className="text-gray-500">📝 {o.customer.notes}</p>}
+                        {mapLink(o.customer.coordinates) && (
+                          <a href={mapLink(o.customer.coordinates)!} target="_blank" rel="noreferrer" className="text-blue-600 underline">
+                            خريطة التوصيل
+                          </a>
+                        )}
+                      </div>
+                      <div className="bg-gray-50 rounded-xl p-3 space-y-1">
+                        <p className="font-bold text-gray-700">⏱️ المراحل</p>
+                        <p>أُنشئ: {new Date(o.createdAt).toLocaleString("ar-DZ")}</p>
+                        <div className="flex flex-wrap gap-1 py-1">
+                          {STEPS.filter(([k]) => k !== "BOUGHT" || o.mode === "errand").map(([k, l]) => (
+                            <span key={k} className={`rounded-full px-2 py-0.5 ${o.steps?.[k] ? "bg-green-100 text-green-800 font-bold" : "bg-gray-200 text-gray-500"}`}>
+                              {o.steps?.[k] ? "✓ " : ""}
+                              {l}
+                            </span>
+                          ))}
+                        </div>
+                        {o.acceptedAt && <p>قُبل: {new Date(o.acceptedAt).toLocaleString("ar-DZ")}</p>}
+                        {o.completedAt && <p>سُلّم: {new Date(o.completedAt).toLocaleString("ar-DZ")}</p>}
+                        {o.rejectedAt && <p>انتهى: {new Date(o.rejectedAt).toLocaleString("ar-DZ")}</p>}
+                        {o.cancel?.by === "admin" && (
+                          <p className="text-red-700 font-bold pt-1">
+                            ألغته الإدارة: {o.cancel.reason}
+                            {o.cancel.fee ? ` · تعويض السائق ${o.cancel.fee} (${o.cancel.chargeTo === "client" ? "على الزبون" : o.cancel.chargeTo === "store" ? "على المحل" : "على التطبيق"})` : ""}
+                          </p>
+                        )}
+                        {active && (
+                          <button
+                            className="mt-2 w-full px-3 py-2 rounded-lg bg-red-600 text-white font-bold"
+                            onClick={() => setCancelRow(o)}
+                          >
+                            ❌ إلغاء الطلب (الإدارة)
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  <div className="grid md:grid-cols-3 gap-3">
                     <div className="bg-gray-50 rounded-xl p-3 space-y-1">
                       <p className="font-bold text-gray-700">المال</p>
                       {o.money ? (
@@ -124,14 +325,63 @@ export default function StoreDeliveriesPage() {
                           <p>السائق يدفع للمحل: {o.money.payStore}</p>
                           <p>يحصّل من الزبون: {o.money.collect}</p>
                           <p>
-                            خُصم من السائق: {o.money.driverOwes} ({o.money.storeCommission} محل + {o.money.driverCommission} سائق)
+                            خُصم من السائق: {o.money.driverOwes} (
+                            {o.requester === "client"
+                              ? `${o.money.driverCommission} عمولة + ${o.money.serviceFee ?? 0} رسوم خدمة`
+                              : `${o.money.storeCommission} محل + ${o.money.driverCommission} سائق`}
+                            )
                           </p>
                         </>
                       ) : (
                         <p className="text-gray-400">لم يُتفق بعد</p>
                       )}
                       <p className="pt-1">هاتف الزبون: {o.customer.phone}</p>
-                      {o.store.debt > 0 && <p className="text-amber-700">دين تعويضات على المحل: {o.store.debt}</p>}
+                      {o.requester !== "client" && o.store.debt > 0 && <p className="text-amber-700">دين تعويضات على المحل: {o.store.debt}</p>}
+                      {o.requester === "client" && o.client && (
+                        <>
+                          <p>
+                            الزبون: {o.client.name} · <span dir="ltr">{o.client.phone}</span>
+                          </p>
+                          {o.client.debt > 0 && <p className="text-amber-700">دين تعويضات على الزبون: {o.client.debt}</p>}
+                        </>
+                      )}
+                      {o.mode === "errand" && o.errand && (
+                        <div className="pt-2 border-t border-gray-200 mt-2 space-y-1">
+                          <p className="font-bold">🛍️ اشتري لي — {o.errand.anyShop ? "أي محل قريب" : o.errand.shopName || "محل محدد"}</p>
+                          {o.errand.list && <p className="whitespace-pre-wrap">{o.errand.list}</p>}
+                          {o.errand.photo && (
+                            <a href={o.errand.photo} target="_blank" rel="noreferrer" className="text-blue-600 underline">
+                              صورة القائمة
+                            </a>
+                          )}
+                          <p>الميزانية: {o.errand.budget}</p>
+                          {o.errand.actualGoods != null && <p className="font-bold">المبلغ الفعلي: {o.errand.actualGoods}</p>}
+                          {o.errand.receiptPhoto && (
+                            <a href={o.errand.receiptPhoto} target="_blank" rel="noreferrer" className="text-blue-600 underline">
+                              {o.errand.receiptType === "goods" ? "🛍️ صورة المشتريات (لا توجد فاتورة)" : "🧾 الفاتورة"}
+                            </a>
+                          )}
+                        </div>
+                      )}
+                      {o.mode === "send" && o.send && (
+                        <div className="pt-2 border-t border-gray-200 mt-2 space-y-1">
+                          <p className="font-bold">📦 {o.send.desc}</p>
+                          <p>
+                            الحجم: {o.send.size === "large" ? "كبير" : o.send.size === "medium" ? "متوسط" : "صغير"} · يدفع:{" "}
+                            {o.send.payer === "sender" ? "المرسل" : "المستلم"}
+                          </p>
+                          {o.pickup?.phone && (
+                            <p>
+                              المرسل: {o.pickup.name} · <span dir="ltr">{o.pickup.phone}</span>
+                            </p>
+                          )}
+                          {o.send.photo && (
+                            <a href={o.send.photo} target="_blank" rel="noreferrer" className="text-blue-600 underline">
+                              صورة
+                            </a>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className="bg-gray-50 rounded-xl p-3 space-y-1">
                       <p className="font-bold text-gray-700">العروض</p>
@@ -156,12 +406,14 @@ export default function StoreDeliveriesPage() {
                       )}
                     </div>
                   </div>
+                  </div>
                 )}
               </div>
             );
           })}
         </div>
       )}
+      {cancelRow && <CancelDialog row={cancelRow} onClose={() => setCancelRow(null)} onDone={() => { setCancelRow(null); load(); }} />}
       {pages > 1 && (
         <div className="flex justify-center gap-2 mt-4">
           <button disabled={page <= 1} onClick={() => setPage(page - 1)} className="px-3 py-1 rounded-lg border disabled:opacity-40">
@@ -175,6 +427,80 @@ export default function StoreDeliveriesPage() {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** إلغاء إداري: سبب إلزامي + تعويض السائق (اختياري) ومن يتحمّله — web_backend store_delivery_admin.ts */
+function CancelDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState(row.problem?.open ? PROBLEM[row.problem.reason]?.replace(/^\S+\s/, "") ?? "" : "");
+  const bought = row.steps?.BOUGHT === true;
+  // اقتراح: إن اشترى السائق ولم يُسلّم → يُعوَّض المشتريات + التوصيل
+  const [pay, setPay] = useState(String(bought ? (row.errand?.actualGoods ?? 0) + row.price : 0));
+  const [chargeTo, setChargeTo] = useState<"none" | "client" | "store">("none");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const payN = Math.max(0, Math.floor(Number(pay) || 0));
+
+  const submit = async () => {
+    setBusy(true);
+    setErr("");
+    const r = await dashPost("/dash/adminCancelStoreDelivery", { orderId: row._id, reason, driverPay: payN, chargeTo: payN > 0 ? chargeTo : "none" });
+    setBusy(false);
+    if (r?.status) onDone();
+    else setErr(CANCEL_ERR[String(r?.code)] ?? "فشل الإلغاء");
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" dir="rtl" onClick={onClose}>
+      <div className="bg-white rounded-2xl w-full max-w-md p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-black">❌ إلغاء الطلب #{row.TrackingId}</h2>
+        <p className="text-xs text-gray-500">
+          الحالة: {row.status}
+          {bought ? ` · اشترى السائق بـ ${row.errand?.actualGoods ?? 0} ${row.currency}` : ""} · يُبلَّغ السائق و{row.requester === "client" ? "الزبون" : "المحل"} فوراً.
+        </p>
+        <label className="block">
+          <span className="block text-xs font-bold text-gray-700 mb-1">سبب الإلغاء *</span>
+          <textarea className="w-full border border-gray-200 rounded-xl p-2 text-sm" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        {row.driverInfo && (
+          <>
+            <label className="block">
+              <span className="block text-xs font-bold text-gray-700 mb-1">تعويض السائق ({row.currency}) — يُضاف لرصيده</span>
+              <input type="number" min={0} className="w-full border border-gray-200 rounded-xl p-2 text-sm" value={pay} onChange={(e) => setPay(e.target.value)} />
+              {bought && <span className="block text-[11px] text-gray-400 mt-1">مقترح: المشتريات + التوصيل (دفع من ماله ولم يحصّل)</span>}
+            </label>
+            {payN > 0 && (
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="font-bold text-gray-700 w-full">من يتحمّل التعويض؟</span>
+                {(
+                  [
+                    ["none", "التطبيق"],
+                    [row.requester === "client" ? "client" : "store", row.requester === "client" ? "الزبون (دين عليه)" : "المحل (دين عليه)"],
+                  ] as const
+                ).map(([k, l]) => (
+                  <button
+                    key={k}
+                    onClick={() => setChargeTo(k)}
+                    className={`px-3 py-1.5 rounded-lg border font-bold ${chargeTo === k ? "bg-black text-white border-black" : "bg-white border-gray-200"}`}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        {err && <p className="text-red-600 text-sm font-bold">{err}</p>}
+        <div className="flex gap-2 pt-1">
+          <button onClick={onClose} className="flex-1 px-3 py-2 rounded-xl border border-gray-200 font-bold">
+            رجوع
+          </button>
+          <button disabled={busy || reason.trim().length < 3} onClick={submit} className="flex-1 px-3 py-2 rounded-xl bg-red-600 text-white font-bold disabled:opacity-40">
+            {busy ? "..." : "تأكيد الإلغاء"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

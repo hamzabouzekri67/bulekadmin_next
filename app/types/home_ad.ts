@@ -58,6 +58,8 @@ export interface HomeAdSection {
   discount?: ItemDiscount | null;
 }
 
+export type AdLayout = "hero" | "cover";
+
 export interface HomeAd {
   _id: string;
   title: L10n;
@@ -65,6 +67,8 @@ export interface HomeAd {
   buttonText: L10n;
   badgeText: L10n;
   imageUrl: string;
+  /** صورة غلاف «غلاف + منتجات» (2:1) */
+  coverUrl?: string;
   bgColor: string;
   textColor: string;
   buttonColor: string;
@@ -73,6 +77,8 @@ export interface HomeAd {
   /** قديم (قبل الأقسام) */
   items?: HomeAdItem[];
   target?: AdTarget;
+  /** hero = شريط أعلى الرئيسية؛ cover = قسم مستقل (غلاف + شريط منتجات) */
+  layout?: AdLayout;
   targetStoreId?: string | null;
   targetStoreName?: string;
   isActive: boolean;
@@ -104,6 +110,7 @@ export interface HomeAdForm {
   buttonTextColor: string;
   sections: HomeAdSection[];
   target: AdTarget;
+  layout: AdLayout;
   targetStoreId: string;
   targetStoreName: string;
   order: string;

@@ -1,5 +1,6 @@
 "use client";
 
+import ClientDeliveryEditor, { EMPTY_CD, type ClientDelivery } from "./ClientDeliveryEditor";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Calculator, Loader2, MapPin, Package, Plus, Save, Trash2, Truck, X } from "lucide-react";
 import { useUser } from "@/app/context/UserContext";
@@ -60,6 +61,8 @@ interface ColisRegion {
   distanceMode: "road" | "straight";
   /** طلب سائق من المحل (bulek_backend service/store_delivery.ts) */
   storeDelivery?: StoreDelivery;
+  /** طلب سائق من الزبون (Bulek Eats) */
+  clientDelivery?: ClientDelivery;
   openTime: string;
   closeTime: string;
   currency: string;
@@ -130,6 +133,7 @@ const ERRORS: Record<string, [string, string]> = {
   INVALID_VILLE: ["اسم المدينة غير صالح", "Nom de ville invalide"],
   INVALID_CENTER: ["إحداثيات المركز غير صالحة", "Coordonnées du centre invalides"],
   INVALID_NUMBER: ["قيمة رقمية غير صالحة", "Valeur numérique invalide"],
+  INVALID_DATE: ["تاريخ غير صالح (البداية قبل النهاية)", "Date invalide (début avant fin)"],
   INVALID_HOURS: ["ساعات العمل غير صالحة (HH:MM)", "Horaires invalides (HH:MM)"],
   INVALID_CURRENCY: ["العملة غير صالحة (3 أحرف)", "Devise invalide (3 lettres)"],
   INVALID_TIMEZONE: ["المنطقة الزمنية غير صالحة", "Fuseau horaire invalide"],
@@ -642,6 +646,11 @@ function Editor({
             value={r.storeDelivery ?? EMPTY_SD}
             currency={r.currency}
             onChange={(v) => set("storeDelivery", v)}
+          />
+          <ClientDeliveryEditor
+            value={r.clientDelivery ?? EMPTY_CD}
+            currency={r.currency}
+            onChange={(v) => set("clientDelivery", v)}
           />
 
           <div className="mt-3 grid sm:grid-cols-2 gap-3">

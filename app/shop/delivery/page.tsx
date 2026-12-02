@@ -1,5 +1,6 @@
 "use client";
 
+import { curLabel } from "../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   APIProvider,
@@ -281,7 +282,7 @@ export default function ShopDelivery() {
                           </div>
                           <div className="text-end shrink-0 space-y-2">
                             <span className="inline-block text-sm font-extrabold bg-[#E7F5EA] text-[#1E6B33] rounded-lg px-2 py-0.5">
-                              {o.price} {o.currency}
+                              {o.price} {curLabel(o.currency)}
                             </span>
                             <p className="text-sm font-black">
                               {o.distanceKm ?? "—"} {x.km}
@@ -628,10 +629,10 @@ function RequestForm({
           </div>
           <div className="bg-[#F1F2F4] rounded-xl p-3 text-sm">
             <p className="font-bold">
-              {x.pays_you}: {g - storeCommission} {quote.currency}
+              {x.pays_you}: {g - storeCommission} {curLabel(quote.currency)}
             </p>
             <p>
-              {x.customer_pays}: {g + p} {quote.currency}
+              {x.customer_pays}: {g + p} {curLabel(quote.currency)}
             </p>
           </div>
         </>
@@ -772,7 +773,7 @@ function Detail({
             </div>
             <div className="text-end space-y-2">
               <span className="inline-block text-sm font-extrabold bg-[#E7F5EA] text-[#1E6B33] rounded-lg px-2 py-0.5">
-                {o.price} {o.currency}
+                {o.price} {curLabel(o.currency)}
               </span>
               <p className="text-sm font-black">
                 {o.distanceKm ?? "—"} {x.km}
@@ -845,7 +846,7 @@ function Detail({
                           }
                           className="px-4 py-2 rounded-full bg-[#FF0000] text-white font-black disabled:opacity-40"
                         >
-                          {f.price} {o.currency}
+                          {f.price} {curLabel(o.currency)}
                         </button>
                       </div>
                     ))}
@@ -863,11 +864,11 @@ function Detail({
             <Info k={x.customer_name} v={o.customer?.name} />
             <Info k={x.customer_phone} v={o.customer?.phone} />
             <Info k={x.trip} v={o.minutes ? `${o.minutes} min` : "—"} />
-            <Info k={x.goods} v={`${n(o.goodsAmount)} ${o.currency}`} />
-            <Info k={x.pays_you} v={`${n(o.money?.payStore)} ${o.currency}`} />
+            <Info k={x.goods} v={`${n(o.goodsAmount)} ${curLabel(o.currency)}`} />
+            <Info k={x.pays_you} v={`${n(o.money?.payStore)} ${curLabel(o.currency)}`} />
             <Info
               k={x.customer_pays}
-              v={`${n(o.money?.collect)} ${o.currency}`}
+              v={`${n(o.money?.collect)} ${curLabel(o.currency)}`}
             />
           </div>
           {o.customer?.notes && (
@@ -877,7 +878,7 @@ function Detail({
           )}
           {n(o.cancel?.fee) > 0 && (
             <p className="mt-3 text-sm font-bold text-[#FF0000]">
-              {x.fee_due}: {o.cancel.fee} {o.currency}
+              {x.fee_due}: {o.cancel.fee} {curLabel(o.currency)}
             </p>
           )}
 

@@ -408,7 +408,7 @@ export default function Drawer() {
                           <Trash2 size={13} />
                         </button>
                       )}
-                    </div>
+                    </div> 
                   </div>
                 );
               })}
