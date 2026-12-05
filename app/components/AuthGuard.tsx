@@ -25,6 +25,8 @@ const ROLE_ROUTES: Record<string, string[]> = {
     "/dashboard/drivers",
     "/dashboard/storelist",
     "/dashboard/offers",
+    "/dashboard/store-deliveries", // طلبات السائقين
+    "/dashboard/menu-import", // استيراد المنيو
     "/store",
   ],
   super_admin: ["/dashboard", "/store"],
