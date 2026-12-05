@@ -10,6 +10,8 @@ export interface ClientDelivery {
   driverCommissionType: "percent" | "fixed";
   driverCommissionValue: number | string;
   maxBudget: number | string;
+  /** اشتري لي: هامش % فوق ميزانية الزبون يقبله السائق دون الرجوع إليه (0..50) */
+  budgetMarginPct?: number | string;
   /** رسوم خدمة على الزبون: ثابت أو % من التوصيل — 0 = بلا رسوم */
   serviceFeeType?: "percent" | "fixed";
   serviceFeeValue?: number | string;
@@ -57,6 +59,7 @@ export const EMPTY_CD: ClientDelivery = {
   driverCommissionType: "fixed",
   driverCommissionValue: 0,
   maxBudget: 20000,
+  budgetMarginPct: 0,
   serviceFeeType: "fixed",
   serviceFeeValue: 0,
   startPrice: 0,
@@ -259,7 +262,8 @@ export default function ClientDeliveryEditor({
               </div>
               <span className="block text-[11px] text-gray-400 mt-1">تُخصم من رصيد السائق عند التسليم</span>
             </label>
-            {field("maxBudget", `أقصى ميزانية مشتريات (${currency})`, 20000, "«اشتري لي»: السائق لا يتجاوزها")}
+            {field("maxBudget", `أقصى ميزانية مشتريات (${currency})`, 20000, "«اشتري لي»: لا يمكن رفع الميزانية فوقها")}
+            {field("budgetMarginPct", "هامش تجاوز الميزانية (%)", 0, "يقبله السائق دون الرجوع للزبون — مثال 15: ميزانية 1000 → حتى 1150 (أقصى 50)")}
           </div>
           <div className="mt-3 grid sm:grid-cols-3 gap-3">
             <label className="block">

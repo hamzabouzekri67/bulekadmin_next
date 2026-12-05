@@ -90,6 +90,7 @@ export default function StoreDeliveriesPage() {
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [openProblems, setOpenProblems] = useState(0);
   const [cancelRow, setCancelRow] = useState<Row | null>(null);
+  const [budgetRow, setBudgetRow] = useState<Row | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -307,6 +308,14 @@ export default function StoreDeliveriesPage() {
                             {o.cancel.fee ? ` · تعويض السائق ${o.cancel.fee} (${o.cancel.chargeTo === "client" ? "على الزبون" : o.cancel.chargeTo === "store" ? "على المحل" : "على التطبيق"})` : ""}
                           </p>
                         )}
+                        {active && o.mode === "errand" && o.errand && !o.steps?.BOUGHT && (
+                          <button
+                            className="mt-2 w-full px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold"
+                            onClick={() => setBudgetRow(o)}
+                          >
+                            💰 رفع ميزانية المشتريات
+                          </button>
+                        )}
                         {active && (
                           <button
                             className="mt-2 w-full px-3 py-2 rounded-lg bg-red-600 text-white font-bold"
@@ -413,6 +422,7 @@ export default function StoreDeliveriesPage() {
           })}
         </div>
       )}
+      {budgetRow && <BudgetDialog row={budgetRow} onClose={() => setBudgetRow(null)} onDone={() => { setBudgetRow(null); load(); }} />}
       {cancelRow && <CancelDialog row={cancelRow} onClose={() => setCancelRow(null)} onDone={() => { setCancelRow(null); load(); }} />}
       {pages > 1 && (
         <div className="flex justify-center gap-2 mt-4">
@@ -427,6 +437,69 @@ export default function StoreDeliveriesPage() {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+const BUDGET_ERR: Record<string, string> = {
+  INVALID_AMOUNT: "مبلغ غير صالح",
+  REASON_REQUIRED: "السبب إلزامي",
+  BUDGET_NOT_HIGHER: "الميزانية الجديدة يجب أن تكون أكبر من الحالية",
+  ABOVE_MAX_BUDGET: "تتجاوز أقصى ميزانية مشتريات في المنطقة",
+  ALREADY_BOUGHT: "السائق أكّد الشراء بالفعل",
+  NOT_ACTIVE: "الطلب لم يعد جارياً",
+  NOT_ERRAND: "ليس طلب «اشتري لي»",
+  FORBIDDEN: "خارج مدنك",
+  NOT_FOUND: "الطلب غير موجود",
+};
+
+/** اشتري لي: رفع ميزانية المشتريات بعد موافقة الزبون — web_backend adminRaiseErrandBudget */
+function BudgetDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: () => void }) {
+  const old = row.errand?.budget ?? 0;
+  const [budget, setBudget] = useState(String(old));
+  const [reason, setReason] = useState("الزبون وافق هاتفياً");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const n = Math.floor(Number(budget) || 0);
+
+  const submit = async () => {
+    setBusy(true);
+    setErr("");
+    const r = await dashPost("/dash/adminRaiseErrandBudget", { orderId: row._id, budget: n, reason });
+    setBusy(false);
+    if (r?.status) onDone();
+    else setErr(BUDGET_ERR[String(r?.code)] ?? "فشل التعديل");
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" dir="rtl" onClick={onClose}>
+      <div className="bg-white rounded-2xl w-full max-w-md p-5 space-y-3" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-black">💰 رفع الميزانية #{row.TrackingId}</h2>
+        <p className="text-xs text-gray-500">
+          الميزانية الحالية: {old} {row.currency}. ارفعها فقط بعد موافقة الزبون. يُبلَّغ السائق والزبون، ويعيد السائق فتح الطلب ليكمل الشراء.
+        </p>
+        <label className="block">
+          <span className="block text-xs font-bold text-gray-700 mb-1">الميزانية الجديدة ({row.currency}) *</span>
+          <input type="number" min={old + 1} className="w-full border border-gray-200 rounded-xl p-2 text-sm" value={budget} onChange={(e) => setBudget(e.target.value)} />
+        </label>
+        <label className="block">
+          <span className="block text-xs font-bold text-gray-700 mb-1">السبب *</span>
+          <textarea className="w-full border border-gray-200 rounded-xl p-2 text-sm" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        {err && <p className="text-red-600 text-sm font-bold">{err}</p>}
+        <div className="flex gap-2 pt-1">
+          <button onClick={onClose} className="flex-1 px-3 py-2 rounded-xl border border-gray-200 font-bold">
+            رجوع
+          </button>
+          <button
+            disabled={busy || n <= old || reason.trim().length < 3}
+            onClick={submit}
+            className="flex-1 px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold disabled:opacity-40"
+          >
+            {busy ? "..." : "تأكيد الرفع"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
