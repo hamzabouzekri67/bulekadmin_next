@@ -41,6 +41,7 @@ import {
   ShieldAlert,
   UserCircle2,
   UserX,
+  TrendingUp,
 } from "lucide-react";
 
 export default function AppBar() {
@@ -280,6 +281,12 @@ export default function AppBar() {
       href: "/dashboard/driver-request-stats",
       label: t("nav.driverRequestStats"),
       icon: <Package size={20} />,
+      roles: ["super_admin"],
+    },
+    {
+      href: "/dashboard/pnl",
+      label: t("nav.pnl"),
+      icon: <TrendingUp size={20} />,
       roles: ["super_admin"],
     },
     {
