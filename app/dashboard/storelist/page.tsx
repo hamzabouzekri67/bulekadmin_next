@@ -986,8 +986,46 @@ export default function ListStore() {
                           className="border border-gray-300 px-2 py-1 text-xs bg-white outline-none"
                         />
                       </div>
+                      <button
+                        type="button"
+                        title="Supprimer ce jour (fermé)"
+                        onClick={() =>
+                          setEditWorkdays(editWorkdays.filter((_, i) => i !== index))
+                        }
+                        className="px-2 py-1 text-xs font-bold text-red-600 border border-red-200 bg-white hover:bg-red-50"
+                      >
+                        ✕
+                      </button>
                     </div>
                   ))}
+                  {editWorkdays.length === 0 && (
+                    <p className="text-xs text-red-600 font-bold">
+                      Aucun jour : le magasin sera toujours fermé.
+                    </p>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const day = Number(e.target.value);
+                        if (Number.isNaN(day) || e.target.value === "") return;
+                        setEditWorkdays(
+                          [...editWorkdays, { day, time: "11:00", totime: "23:00" } as (typeof editWorkdays)[number]].sort(
+                            (a, b) => a.day - b.day || String(a.time).localeCompare(String(b.time)),
+                          ),
+                        );
+                      }}
+                      className="border border-gray-300 px-2 py-2 text-xs bg-white outline-none font-bold"
+                    >
+                      <option value="">+ Ajouter un jour / une période</option>
+                      {daysMapping.map((name, d) => (
+                        <option key={d} value={d}>
+                          {name}
+                          {editWorkdays.some((w) => w.day === d) ? " (2e période)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </div>
             </div>
