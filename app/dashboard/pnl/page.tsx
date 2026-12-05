@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Printer, RotateCcw, Trash2 } from "lucide-react";
+import { Database, Plus, Printer, RotateCcw, Trash2 } from "lucide-react";
+import { dashPost } from "@/lib/dashApi";
 
 type Branch = { name: string; ordersPct: number; platformPct: number };
 type Inputs = {
@@ -12,10 +13,15 @@ type Inputs = {
   workDays: number;
   cashback: number;
   coupons: number;
+  discount: number;
+  freeDeliveryPct: number;
+  deliveryFee: number;
+  deliveryPlatformPct: number;
   servers: number;
   ads: number;
   taxes: number;
   other: number;
+  driverBonus: number;
   branches: Branch[];
   partnerBase: "topLine" | "profit";
 };
@@ -29,16 +35,30 @@ const DEFAULTS: Inputs = {
   workDays: 30,
   cashback: 0,
   coupons: 0,
+  discount: 0,
+  freeDeliveryPct: 0,
+  deliveryFee: 200,
+  deliveryPlatformPct: 50,
   servers: 0,
   ads: 0,
   taxes: 0,
   other: 0,
+  driverBonus: 0,
   branches: [
     { name: "خنشلة (الرئيسي)", ordersPct: 100, platformPct: 100 },
     { name: "قسنطينة (شريك)", ordersPct: 0, platformPct: 30 },
   ],
   partnerBase: "topLine",
 };
+
+type RegionStats = {
+  ville: string; orders: number; gmv: number; commission: number; serviceFees: number; deliveryFees: number;
+  promoFoodApp: number; promoDeliveryApp: number; promoDeliveryStore: number; discountPlatform: number;
+  campaignPlatform: number; cashbackApp: number; referralDelivery: number; driverBonus: number;
+};
+type PnlStats = { month: string; days: number; regions: RegionStats[]; driverRequest: { orders: number; discount: number } };
+const sumKey = (rs: RegionStats[], k: keyof Omit<RegionStats, "ville">) => rs.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString("ar-DZ")} دج`;
 const pct = (n: number) => `${(Number.isFinite(n) ? n : 0).toFixed(1)}%`;
@@ -63,6 +83,48 @@ export default function PnlPage() {
     if (loaded) localStorage.setItem(STORAGE_KEY, JSON.stringify(inp));
   }, [inp, loaded]);
 
+  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [real, setReal] = useState<PnlStats | null>(null);
+  const [realErr, setRealErr] = useState("");
+  const [realLoading, setRealLoading] = useState(false);
+
+  // جلب الأرقام الحقيقية للشهر وملء الحاسبة بها
+  const loadReal = async () => {
+    setRealLoading(true);
+    setRealErr("");
+    const res = await dashPost<PnlStats>("/dash/pnlStats", { month });
+    setRealLoading(false);
+    if (!res?.status || !res.result) return setRealErr("فشل جلب الأرقام (تأكد أن السيرفر محدَّث)");
+    const st = res.result;
+    setReal(st);
+    const rs = st.regions;
+    const orders = sumKey(rs, "orders");
+    if (!orders) return setRealErr("لا توجد طلبات مسلَّمة في هذا الشهر");
+    const gmv = sumKey(rs, "gmv");
+    const dApp = sumKey(rs, "promoDeliveryApp");
+    const dStore = sumKey(rs, "promoDeliveryStore");
+    setInp((p) => ({
+      ...p,
+      workDays: st.days,
+      dailyOrders: round(orders / st.days, 1),
+      aov: Math.round(gmv / orders),
+      commissionPct: gmv ? round((sumKey(rs, "commission") / gmv) * 100) : p.commissionPct,
+      smallOrderFees: Math.round(sumKey(rs, "serviceFees")),
+      cashback: Math.round(sumKey(rs, "cashbackApp")),
+      coupons: Math.round(sumKey(rs, "promoFoodApp") + sumKey(rs, "referralDelivery") + st.driverRequest.discount),
+      discount: Math.round(sumKey(rs, "discountPlatform") + sumKey(rs, "campaignPlatform")),
+      freeDeliveryPct: dApp + dStore > 0 ? 100 : 0,
+      deliveryFee: Math.round((dApp + dStore) / orders),
+      deliveryPlatformPct: dApp + dStore > 0 ? round((dApp / (dApp + dStore)) * 100, 1) : p.deliveryPlatformPct,
+      driverBonus: Math.round(sumKey(rs, "driverBonus")),
+      branches: rs.map((r) => ({
+        name: r.ville,
+        ordersPct: round((r.orders / orders) * 100, 1),
+        platformPct: p.branches.find((b) => b.name === r.ville)?.platformPct ?? 100,
+      })),
+    }));
+  };
+
   const set = <K extends keyof Inputs>(k: K, v: Inputs[K]) => setInp((p) => ({ ...p, [k]: v }));
   const setBranch = (i: number, patch: Partial<Branch>) =>
     setInp((p) => ({ ...p, branches: p.branches.map((b, j) => (j === i ? { ...b, ...patch } : b)) }));
@@ -73,8 +135,13 @@ export default function PnlPage() {
     const commission = (gmv * inp.commissionPct) / 100;
     const topLine = commission + inp.smallOrderFees;
     const storesShare = gmv - commission;
-    const discounts = inp.cashback + inp.coupons;
-    const opex = inp.servers + inp.ads + inp.taxes + inp.other;
+    // التوصيل المجاني: (عدد الطلبات بتوصيل مجاني) × سعر التوصيل × حصة المنصة (الباقي يدفعه المحل)
+    const freeDeliveryOrders = (monthlyOrders * inp.freeDeliveryPct) / 100;
+    const freeDeliveryTotal = freeDeliveryOrders * inp.deliveryFee;
+    const freeDeliveryPlatform = (freeDeliveryTotal * inp.deliveryPlatformPct) / 100;
+    const freeDeliveryStore = freeDeliveryTotal - freeDeliveryPlatform;
+    const discounts = inp.cashback + inp.coupons + inp.discount + freeDeliveryPlatform;
+    const opex = inp.servers + inp.ads + inp.taxes + inp.other + inp.driverBonus;
     // أساس حصة الشريك: إيرادات المنصة، أو الربح بعد الخصومات والمصاريف (لا يُقسم إن كان خسارة)
     const base = inp.partnerBase === "profit" ? Math.max(0, topLine - discounts - opex) : topLine;
     const partnersShare = inp.branches.reduce(
@@ -85,7 +152,7 @@ export default function PnlPage() {
     const bottomLine = netRevenue - discounts - opex;
     const margin = topLine > 0 ? (bottomLine / topLine) * 100 : 0;
     const branchesPct = inp.branches.reduce((s, b) => s + b.ordersPct, 0);
-    return { monthlyOrders, gmv, commission, topLine, storesShare, partnersShare, netRevenue, discounts, opex, bottomLine, margin, branchesPct };
+    return { freeDeliveryOrders, freeDeliveryTotal, freeDeliveryPlatform, freeDeliveryStore, monthlyOrders, gmv, commission, topLine, storesShare, partnersShare, netRevenue, discounts, opex, bottomLine, margin, branchesPct };
   }, [inp]);
 
   const rows: [string, number, "in" | "out" | "total"][] = [
@@ -97,10 +164,13 @@ export default function PnlPage() {
     ["صافي الإيراد بعد الشركاء", r.netRevenue, "total"],
     ["الكاش باك", -inp.cashback, "out"],
     ["الكوبونات الممولة", -inp.coupons, "out"],
+    ["التخفيضات (Discount) الممولة من المنصة", -inp.discount, "out"],
+    [`التوصيل المجاني — حصة المنصة (${inp.deliveryPlatformPct}%)`, -r.freeDeliveryPlatform, "out"],
     ["السيرفرات", -inp.servers, "out"],
     ["الإعلانات", -inp.ads, "out"],
     ["الضرائب", -inp.taxes, "out"],
     ["مصاريف أخرى", -inp.other, "out"],
+    ["بونص السائقين", -inp.driverBonus, "out"],
     ["Bottom Line — صافي الربح", r.bottomLine, "total"],
   ];
 
@@ -132,6 +202,57 @@ export default function PnlPage() {
         </div>
       </div>
 
+      {/* ===== الأرقام الحقيقية ===== */}
+      <div className="bg-white rounded-2xl border p-4 no-print">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block">
+            <span className="text-xs font-bold text-gray-600">الشهر</span>
+            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="mt-1 block border rounded-lg px-3 py-2 text-sm" />
+          </label>
+          <button onClick={loadReal} disabled={realLoading} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 text-white text-sm font-bold disabled:opacity-50">
+            <Database size={16} /> {realLoading ? "جارٍ الجلب..." : "جلب الأرقام الحقيقية"}
+          </button>
+          <p className="text-[11px] text-gray-500 flex-1 min-w-[220px]">
+            يملأ الحاسبة من طلبات الطعام المسلَّمة في الشهر. السيرفرات والإعلانات والضرائب ونسب الشركاء تبقى يدوية.
+          </p>
+        </div>
+        {realErr && <p className="mt-2 text-xs font-bold text-red-600">{realErr}</p>}
+        {real && !realErr && (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-gray-500 border-b">
+                  {["المدينة", "طلبات", "المبيعات", "العمولة", "رسوم الخدمة", "كاش باك", "برومو", "تخفيض", "توصيل مجاني (المنصة)", "بونص سائقين"].map((h) => (
+                    <th key={h} className="p-2 text-right whitespace-nowrap">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {real.regions.map((r) => (
+                  <tr key={r.ville} className="border-t">
+                    <td className="p-2 font-bold">{r.ville}</td>
+                    <td className="p-2">{r.orders}</td>
+                    <td className="p-2">{fmt(r.gmv)}</td>
+                    <td className="p-2">{fmt(r.commission)}</td>
+                    <td className="p-2">{fmt(r.serviceFees)}</td>
+                    <td className="p-2">{fmt(r.cashbackApp)}</td>
+                    <td className="p-2">{fmt(r.promoFoodApp + r.referralDelivery)}</td>
+                    <td className="p-2">{fmt(r.discountPlatform + r.campaignPlatform)}</td>
+                    <td className="p-2">{fmt(r.promoDeliveryApp)}</td>
+                    <td className="p-2">{fmt(r.driverBonus)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {real.driverRequest.orders > 0 && (
+              <p className="mt-2 text-[11px] text-gray-600">
+                «اطلب سائق»: {real.driverRequest.orders} طلب مكتمل، تخفيضات المنصة {fmt(real.driverRequest.discount)} (مضافة إلى الكوبونات).
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* ===== المدخلات ===== */}
       <div className="grid gap-4 lg:grid-cols-2 no-print">
         <Section title="الإيرادات (Top Line)">
@@ -151,10 +272,22 @@ export default function PnlPage() {
         <Section title="الخصومات والمصاريف الشهرية (دج)">
           <Field label="الكاش باك" value={inp.cashback} onChange={(v) => set("cashback", v)} />
           <Field label="الكوبونات الممولة من التطبيق" value={inp.coupons} onChange={(v) => set("coupons", v)} />
+          <Field label="التخفيضات (Discount) من المنصة" value={inp.discount} onChange={(v) => set("discount", v)} />
+          <div className="col-span-2 rounded-xl border border-dashed border-gray-300 p-3 grid grid-cols-3 gap-3">
+            <div className="col-span-3 text-xs font-black text-gray-700">التوصيل المجاني (مقسّم مع المحل)</div>
+            <Field label="% من الطلبات بتوصيل مجاني" value={inp.freeDeliveryPct} onChange={(v) => set("freeDeliveryPct", Math.min(100, v))} />
+            <Field label="متوسط سعر التوصيل (دج)" value={inp.deliveryFee} onChange={(v) => set("deliveryFee", v)} />
+            <Field label="% تدفعه المنصة" value={inp.deliveryPlatformPct} onChange={(v) => set("deliveryPlatformPct", Math.min(100, v))} />
+            <div className="col-span-3 text-[11px] text-gray-600">
+              {Math.round(r.freeDeliveryOrders)} طلب × {fmt(inp.deliveryFee)} = {fmt(r.freeDeliveryTotal)} — المنصة:{" "}
+              <b className="text-red-600">{fmt(r.freeDeliveryPlatform)}</b> · المحل: {fmt(r.freeDeliveryStore)}
+            </div>
+          </div>
           <Field label="السيرفرات" value={inp.servers} onChange={(v) => set("servers", v)} />
           <Field label="الإعلانات" value={inp.ads} onChange={(v) => set("ads", v)} />
           <Field label="الضرائب" value={inp.taxes} onChange={(v) => set("taxes", v)} />
           <Field label="مصاريف أخرى" value={inp.other} onChange={(v) => set("other", v)} />
+          <Field label="بونص السائقين" value={inp.driverBonus} onChange={(v) => set("driverBonus", v)} />
         </Section>
 
         <div className="lg:col-span-2 bg-white rounded-2xl border p-4">
@@ -209,7 +342,7 @@ export default function PnlPage() {
             <div className="text-xs text-gray-600">{new Date().toLocaleDateString("ar-DZ")}</div>
           </div>
           <div className="text-[10px] text-gray-600 mt-1">
-            حصة الشريك من {inp.partnerBase === "profit" ? "الربح" : "Top Line"} · {inp.dailyOrders} طلب/يوم × {inp.workDays} يوم · AOV {fmt(inp.aov)} · عمولة {inp.commissionPct}% ·{" "}
+            {real ? `أرقام حقيقية: ${real.month} · ` : ""}حصة الشريك من {inp.partnerBase === "profit" ? "الربح" : "Top Line"} · {inp.dailyOrders} طلب/يوم × {inp.workDays} يوم · AOV {fmt(inp.aov)} · عمولة {inp.commissionPct}% ·{" "}
             {inp.branches.map((b) => `${b.name}: ${b.ordersPct}% من الطلبات، ${b.platformPct}% للمنصة`).join(" · ")}
           </div>
         </div>
