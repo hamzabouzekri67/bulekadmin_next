@@ -6,8 +6,22 @@ import { Capacitor } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { FirebaseMessaging } from "@capacitor-firebase/messaging"; 
 
-// دالة موحدة لجلب التوكن
+const FCM_TIMEOUT_MS = 4000;
+
+// دالة موحدة لجلب التوكن — لا تنتظر أكثر من 4 ثوانٍ حتى لا تعطّل الدخول/فحص الحساب
 export async function getFcmToken(): Promise<string> {
+  return Promise.race([
+    fetchFcmToken(),
+    new Promise<string>((resolve) =>
+      setTimeout(() => {
+        console.warn("getFcmToken: timeout, continuing without FCM token");
+        resolve("");
+      }, FCM_TIMEOUT_MS)
+    ),
+  ]);
+}
+
+async function fetchFcmToken(): Promise<string> {
   try {
     // 1. إذا كان التطبيق يعمل على الهاتف (iOS / Android) 
     if (Capacitor.isNativePlatform()) {

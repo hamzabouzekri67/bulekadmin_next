@@ -1471,7 +1471,7 @@ function SpecialOfferEditor({
             />
           </div>
           <label className="flex items-center justify-between gap-1">
-            <span className="text-gray-600">أقصى/طلب (0 = بلا حد)</span>
+            <span className="text-gray-600">أقصى كاش باك للطلب بالدينار (0 = بلا حد)</span>
             <input
               type="number"
               min={0}
@@ -1480,6 +1480,12 @@ function SpecialOfferEditor({
               onChange={(e) => onChange({ ...value, maxPerOrder: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
             />
           </label>
+          {/* سقف أقل من كاش باك قطعة واحدة: الزبون لن يرى إلا السقف (مثلاً 1 دج بدل 50) */}
+          {(value.maxPerOrder ?? 0) > 0 && value.cashbackType === "fixed" && (value.maxPerOrder ?? 0) < value.value && (
+            <p className="text-[11px] font-bold text-red-600">
+              ⚠️ السقف ({value.maxPerOrder}) أقل من كاش باك قطعة واحدة ({value.value}) — الزبون سيربح {value.maxPerOrder} فقط في كل طلب
+            </p>
+          )}
         </>
       )}
 
@@ -1547,8 +1553,9 @@ function DiscountEditor({
 }) {
   const base = parseFloat(String(price ?? "").replace(/,/g, "")) || 0;
   if (!value) {
+    // تخفيض السعر فقط (نسبة / مبلغ). الكاش باك والهدية والعرض لا تغيّر السعر
     const inheritedAmount =
-      inherited && inherited.type !== "bogo" && base > 0
+      inherited && (inherited.type === "percentage" || inherited.type === "fixed") && base > 0
         ? Math.min(
             base,
             Math.round(inherited.type === "percentage" ? (base * inherited.value) / 100 : inherited.value),
@@ -1564,6 +1571,17 @@ function DiscountEditor({
         {inherited?.type === "bogo" && (
           <p className="text-[10px] font-semibold text-purple-700">{bogoLabel(inherited)}</p>
         )}
+        {inherited?.type === "cashback" && base > 0 && (
+          <p className="text-[10px] text-amber-700">
+            {base} · 💰 +
+            {(() => {
+              const u = Math.min(base, Math.round(inherited.cashbackType === "fixed" ? inherited.value : (base * inherited.value) / 100));
+              return (inherited.maxPerOrder ?? 0) > 0 ? Math.min(u, inherited.maxPerOrder!) : u;
+            })()}{" "}
+            كاش باك
+          </p>
+        )}
+        {inherited?.type === "gift" && <p className="text-[10px] font-semibold text-purple-700">🎁 هدية</p>}
         <button
           type="button"
           onClick={() => onChange({ type: "percentage", value: 10, restaurantShare: inherited?.restaurantShare ?? 0 })}
