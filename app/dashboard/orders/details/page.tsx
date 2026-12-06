@@ -15,7 +15,7 @@ import {
 } from "../handlerOrders/orderUtils";
 import Link from "next/link";
 import CompensationPanel, { type CompensableOrder } from "./components/CompensationPanel";
-import DiscountEditPanel, { type DiscountEditableOrder } from "./components/DiscountEditPanel";
+import CampaignEditPanel, { type CampaignEditableOrder } from "./components/CampaignEditPanel";
 import RedeliveryPanel, { type RedeliverableOrder } from "./components/RedeliveryPanel";
 
 function isValidObjectId(id: string) {
@@ -444,7 +444,7 @@ const OrderDetails = () => {
                   </div>
 
                   {/* تخفيض إعلانات الرئيسية (Home-ads) */}
-                  <CampaignDiscountBox order={detailesOrders} />
+                  <CampaignDiscountBox onDone={reloadOrderData} order={detailesOrders} />
 
                   {/* 2. Frais de livraison Base */}
                   <div className="flex justify-between py-0.5 text-sm">
@@ -855,11 +855,6 @@ const OrderDetails = () => {
             </div>
           )}
 
-          {/* تعديل تخفيض المطعم على طلب جارٍ (القيمة + من يتحمّل) */}
-          {detailesOrders && (
-            <DiscountEditPanel order={detailesOrders as unknown as DiscountEditableOrder} onDone={() => reloadOrderData()} />
-          )}
-
           {/* تعويض الزبون في المحفظة (منتج ناقص، خطأ، تأخير...) */}
           {detailesOrders &&
             ["completed", "rejected", "Incompleted", "incompleted", "cancelled"].includes(detailesOrders.status) && (
@@ -1131,7 +1126,7 @@ function MoneyRow({
 }
 
 /** تخفيض حملات إعلانات الرئيسية: السعر قبل/بعد، المنتجات المخفّضة، ومن يتحمل */
-function CampaignDiscountBox({ order }: { order: Order | null | undefined }) {
+function CampaignDiscountBox({ order, onDone }: { order: Order | null | undefined; onDone?: () => void }) {
   if (!order) return null;
   const discount = num(order.campaignDiscount);
   if (discount <= 0) return null;
@@ -1151,6 +1146,7 @@ function CampaignDiscountBox({ order }: { order: Order | null | undefined }) {
       <MoneyRow label="Prix articles avant remise" value={original} currency={cur} tone="text-gray-500 line-through" />
       <MoneyRow label="Remise publicité" value={discount} currency={cur} tone="text-red-600" sign="-" />
       <MoneyRow label="Prix articles après remise" value={num(order.totalOrderPrice)} currency={cur} bold />
+      {onDone && <CampaignEditPanel order={order as unknown as CampaignEditableOrder} onDone={onDone} />}
 
       {lines.length > 0 && (
         <div className="bg-white rounded border border-purple-100 p-1.5 space-y-0.5">
