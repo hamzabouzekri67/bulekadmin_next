@@ -36,7 +36,7 @@ interface Row {
   money: { payStore: number; collect: number; driverOwes: number; storeCommission: number; driverCommission: number; serviceFee?: number } | null;
   offers: { driver: string; price: number; status: string; at: string }[];
   priceHistory: { price: number; by: string; at: string }[];
-  cancel: { fee: number; meters: number; reason?: string; by?: string; chargeTo?: string } | null;
+  cancel: { fee: number; meters: number; reason?: string; by?: string; chargeTo?: string; revoked?: { at: string; reason: string; fee: number } } | null;
 }
 
 const PROBLEM: Record<string, string> = {
@@ -218,7 +218,10 @@ export default function StoreDeliveriesPage() {
                     <span>البضاعة: {o.goodsAmount}</span>
                     {o.driver && <span>السائق: {o.driver}</span>}
                     {o.offers.length > 0 && <span>{o.offers.length} عرض</span>}
-                    {o.cancel?.fee ? <span className="text-amber-700 font-bold">تعويض السائق {o.cancel.fee}</span> : null}
+                    {o.cancel?.fee ? (
+                      <span className={`font-bold ${o.cancel.revoked ? "text-gray-400 line-through" : "text-amber-700"}`}>تعويض السائق {o.cancel.fee}</span>
+                    ) : null}
+                    {o.cancel?.revoked ? <span className="text-red-600 font-bold">سُحب التعويض</span> : null}
                   </div>
                 </button>
                 {open === o._id && (
@@ -412,6 +415,31 @@ export default function StoreDeliveriesPage() {
                         <p className="pt-1 text-gray-600">
                           إلغاء: قطع السائق {o.cancel.meters} م{o.cancel.reason ? ` — ${o.cancel.reason}` : ""}
                         </p>
+                      )}
+                      {/* سحب تعويض الإلغاء: يُخصم من رصيد السائق ويُمحى الدين من الزبون / المحل */}
+                      {o.status === "rejected" && (o.cancel?.fee ?? 0) > 0 && (
+                        o.cancel?.revoked ? (
+                          <p className="pt-1 text-red-700 font-bold">
+                            سُحب التعويض ({o.cancel.revoked.fee}) — {o.cancel.revoked.reason} · {new Date(o.cancel.revoked.at).toLocaleString("ar-DZ")}
+                          </p>
+                        ) : (
+                          <button
+                            className="mt-2 w-full px-3 py-2 rounded-lg border border-red-300 bg-white text-red-700 font-bold"
+                            onClick={async () => {
+                              const reason = window.prompt(`سبب سحب تعويض ${o.cancel!.fee} ${o.currency} من السائق؟`)?.trim() ?? "";
+                              if (reason.length < 3) return;
+                              if (!window.confirm(`سيُخصم ${o.cancel!.fee} ${o.currency} من رصيد السائق ويُلغى الدين المقابل. متأكد؟`)) return;
+                              const r = await dashPost("/dash/revokeStoreDeliveryCompensation", { orderId: o._id, reason });
+                              if (r?.status) load();
+                              else
+                                window.alert(
+                                  r?.code === "ALREADY_REVOKED" ? "سُحب التعويض من قبل" : r?.code === "FORBIDDEN" ? "لا صلاحية على هذه المنطقة" : "تعذّر سحب التعويض",
+                                );
+                            }}
+                          >
+                            ↩️ سحب التعويض من السائق
+                          </button>
+                        )
                       )}
                     </div>
                   </div>
