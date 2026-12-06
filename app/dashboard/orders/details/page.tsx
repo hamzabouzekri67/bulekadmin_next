@@ -15,6 +15,7 @@ import {
 } from "../handlerOrders/orderUtils";
 import Link from "next/link";
 import CompensationPanel, { type CompensableOrder } from "./components/CompensationPanel";
+import DiscountEditPanel, { type DiscountEditableOrder } from "./components/DiscountEditPanel";
 import RedeliveryPanel, { type RedeliverableOrder } from "./components/RedeliveryPanel";
 
 function isValidObjectId(id: string) {
@@ -852,6 +853,11 @@ const OrderDetails = () => {
                 Search for Driver
               </button>
             </div>
+          )}
+
+          {/* تعديل تخفيض المطعم على طلب جارٍ (القيمة + من يتحمّل) */}
+          {detailesOrders && (
+            <DiscountEditPanel order={detailesOrders as unknown as DiscountEditableOrder} onDone={() => reloadOrderData()} />
           )}
 
           {/* تعويض الزبون في المحفظة (منتج ناقص، خطأ، تأخير...) */}
