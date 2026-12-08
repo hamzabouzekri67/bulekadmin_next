@@ -69,5 +69,14 @@ export interface StoreData {
   campaignEnd?: string;
   secondaryPhones:string[]
   taxPercent?: number | null;
+  sponsored?: StoreSponsored | null;
   __v?: number;
+}
+
+/** ADS: محل مميز في التطبيق */
+export interface StoreSponsored {
+  active: boolean;
+  rank: number;
+  startAt?: string | null;
+  endAt?: string | null;
 }

@@ -27,6 +27,7 @@ import {
   ShoppingBasket,
   Wallet,
   Megaphone,
+  ImagePlus,
   Banknote,
   HandCoins,
   Landmark,
@@ -42,6 +43,7 @@ import {
   UserCircle2,
   UserX,
   TrendingUp,
+  MessageSquareWarning,
 } from "lucide-react";
 
 export default function AppBar() {
@@ -230,6 +232,12 @@ export default function AppBar() {
       roles: ["super_admin"],
     },
     {
+      href: "/dashboard/ad-covers",
+      label: t("nav.adCovers"),
+      icon: <ImagePlus size={20} />,
+      roles: ["super_admin", "admin"],
+    },
+    {
       href: "/dashboard/cashback",
       label: t("nav.cashback"),
       icon: <HandCoins size={20} />,
@@ -278,6 +286,18 @@ export default function AppBar() {
       roles: ["super_admin"],
     },
     {
+      href: "/dashboard/influencers",
+      label: t("nav.influencers"),
+      icon: <TrendingUp size={20} />,
+      roles: ["super_admin"],
+    },
+    {
+      href: "/dashboard/cart-interests",
+      label: t("nav.cartInterests"),
+      icon: <TrendingUp size={20} />,
+      roles: ["super_admin"],
+    },
+    {
       href: "/dashboard/driver-request-stats",
       label: t("nav.driverRequestStats"),
       icon: <Package size={20} />,
@@ -293,6 +313,12 @@ export default function AppBar() {
       href: "/dashboard/store-deliveries",
       label: t("nav.storeDeliveries"),
       icon: <Package size={20} />,
+      roles: ["admin", "super_admin"],
+    },
+    {
+      href: "/dashboard/complaints",
+      label: t("nav.complaints"),
+      icon: <MessageSquareWarning size={20} />,
       roles: ["admin", "super_admin"],
     },
     {

@@ -1393,7 +1393,7 @@ function SpecialOfferEditor({
       : 0;
   const switchTo = (type: ItemDiscount["type"]) => {
     if (type === value.type) return;
-    if (type === "gift") onChange({ type, value: 0, buyQty: 1, giftQty: 1, maxFree: 1, restaurantShare: 100 });
+    if (type === "gift") onChange({ type, value: 0, buyQty: 1, giftQty: 1, maxFree: 1, restaurantShare: 0 });
     else if (type === "cashback") onChange({ type, value: 10, cashbackType: "percentage", maxPerOrder: 0, restaurantShare: 0 });
     else onChange({ type, value: 10, restaurantShare: value.restaurantShare });
   };

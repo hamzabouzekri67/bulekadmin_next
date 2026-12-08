@@ -95,6 +95,8 @@ export default function ListStore() {
   const [editSecondaryPhones, setEditSecondaryPhones] = useState<string[]>([]);
   const [newPhoneInput, setNewPhoneInput] = useState("");
   const [editTax, setEditTax] = useState("");
+  const [editAds, setEditAds] = useState({ active: false, rank: "0", startAt: "", endAt: "" });
+  const [adsOnly, setAdsOnly] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -110,9 +112,10 @@ export default function ListStore() {
       const phone = store.phoneNumber?.toString() || "";
       const query = searchQuery.toLowerCase();
       if (onlyLocIssues && !locIssues[store._id]) return false;
+      if (adsOnly && !store.sponsored?.active) return false;
       return name.includes(query) || phone.includes(query);
     });
-  }, [storeData, searchQuery, onlyLocIssues, locIssues]);
+  }, [storeData, searchQuery, onlyLocIssues, locIssues, adsOnly]);
   const locIssueCount = useMemo(() => storeData.filter((s) => locIssues[s._id]).length, [storeData, locIssues]);
 
   const storeGroups = useMemo(() => {
@@ -242,6 +245,12 @@ export default function ListStore() {
     const secPhones = store.secondaryPhones;
     setEditSecondaryPhones(secPhones && Array.isArray(secPhones) ? [...secPhones] : []);
     setEditTax(store.taxPercent == null ? "" : String(store.taxPercent));
+    setEditAds({
+      active: store.sponsored?.active === true,
+      rank: String(store.sponsored?.rank ?? 0),
+      startAt: store.sponsored?.startAt ? String(store.sponsored.startAt).slice(0, 10) : "",
+      endAt: store.sponsored?.endAt ? String(store.sponsored.endAt).slice(0, 10) : "",
+    });
     setNewPhoneInput("");
 
     setIsDialogOpen(true);
@@ -319,13 +328,22 @@ export default function ListStore() {
       }
     }
 
+    const sponsored = isSuperAdmin
+      ? {
+          active: editAds.active,
+          rank: Math.max(0, Math.round(Number(editAds.rank) || 0)),
+          startAt: editAds.startAt || null,
+          endAt: editAds.endAt ? `${editAds.endAt}T23:59:59` : null,
+        }
+      : undefined;
+
     const result = await updateStoreDetails(selectedStore._id, {
       phoneNumber: trimmedPhone,
       timeP: editTimeP,
       workdays: editWorkdays,
       secondaryPhones: editSecondaryPhones,
       ...(tagsDirty ? { tag: editTags.map((item) => item.id) } : {}),
-      ...(isSuperAdmin ? { taxPercent } : {}),
+      ...(isSuperAdmin ? { taxPercent, sponsored } : {}),
       ...(locDirty && editLoc ? { lat: editLoc.lat, lng: editLoc.lng } : {}),
     });
 
@@ -343,7 +361,7 @@ export default function ListStore() {
               timeP: editTimeP,
               workdays: editWorkdays,
               secondaryPhones: editSecondaryPhones,
-              ...(isSuperAdmin ? { taxPercent: taxPercent ?? null } : {}),
+              ...(isSuperAdmin ? { taxPercent: taxPercent ?? null, sponsored } : {}),
               ...(locDirty && editLoc
                 ? { postionsEtabliss: { ...(s.postionsEtabliss ?? {}), type: "Point", coordinates: [editLoc.lng, editLoc.lat] } }
                 : {}),
@@ -417,6 +435,14 @@ export default function ListStore() {
             />
           </div>
           <div className="flex w-full lg:w-auto border-t lg:border-t-0 lg:border-l border-gray-100">
+            <button
+              onClick={() => setAdsOnly(!adsOnly)}
+              className={`flex items-center gap-2 px-5 py-4 text-sm font-bold transition-colors ${
+                adsOnly ? "bg-amber-500 text-white" : "text-amber-700 hover:bg-amber-50"
+              }`}
+            >
+              ⭐ ADS ({storeData.filter((x) => x.sponsored?.active).length})
+            </button>
             {locIssueCount > 0 && (
               <button
                 onClick={() => setOnlyLocIssues(!onlyLocIssues)}
@@ -618,6 +644,11 @@ export default function ListStore() {
                           ضريبة {v.taxPercent == null ? "الولاية" : `${v.taxPercent}%`}
                         </div>
                       ) : null}
+                      {v.sponsored?.active ? (
+                        <div className="inline-block mt-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-black">
+                          ⭐ ADS #{v.sponsored.rank ?? 0}
+                        </div>
+                      ) : null}
                     </td>
 
                     <td className="px-6 py-5">
@@ -797,6 +828,55 @@ export default function ListStore() {
                     placeholder="فارغ = نسبة الولاية"
                     className="w-full border border-gray-300 px-3 py-2 text-sm font-medium outline-none"
                   />
+                </div>
+              )}
+
+              {user?.role === "super_admin" && (
+                <div dir="rtl" className="border border-amber-300 bg-amber-50 p-3 space-y-2">
+                  <label className="flex items-center gap-2 text-sm font-black text-amber-900">
+                    <input
+                      type="checkbox"
+                      checked={editAds.active}
+                      onChange={(e) => setEditAds({ ...editAds, active: e.target.checked })}
+                    />
+                    ⭐ ADS — محل مميز (أولاً في العروض + قسم «محلات مميزة»)
+                  </label>
+                  {editAds.active && (
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">الترتيب (0 = الأول)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={999}
+                          value={editAds.rank}
+                          onChange={(e) => setEditAds({ ...editAds, rank: e.target.value })}
+                          className="w-full border border-gray-300 px-2 py-1.5 text-sm outline-none bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">من (اختياري)</label>
+                        <input
+                          type="date"
+                          value={editAds.startAt}
+                          onChange={(e) => setEditAds({ ...editAds, startAt: e.target.value })}
+                          className="w-full border border-gray-300 px-2 py-1.5 text-sm outline-none bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">إلى (اختياري)</label>
+                        <input
+                          type="date"
+                          value={editAds.endAt}
+                          onChange={(e) => setEditAds({ ...editAds, endAt: e.target.value })}
+                          className="w-full border border-gray-300 px-2 py-1.5 text-sm outline-none bg-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-gray-600">
+                    العمولة الحالية: {editTax.trim() === "" ? "نسبة الولاية" : `${editTax}%`}
+                  </p>
                 </div>
               )}
 
