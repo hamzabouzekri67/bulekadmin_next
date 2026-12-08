@@ -12,6 +12,10 @@ interface Row {
   id: string;
   code: string;
   trackingToken?: string;
+  discountType?: string;
+  value?: number;
+  maxDiscountAmount?: number;
+  minOrderAmount?: number;
   influencerName: string;
   influencerPhone: string;
   discount: string;
@@ -61,6 +65,7 @@ const ERR: Record<string, string> = {
   BAD_VALUE: "قيمة الخصم غير صالحة",
   BAD_EXPIRY: "تاريخ الانتهاء يجب أن يكون في المستقبل",
   CODE_EXISTS: "هذا الكود موجود مسبقاً",
+  BAD_PROMO: "الكود غير موجود",
   BAD_AMOUNT: "مبلغ غير صالح",
   MORE_THAN_OWED: "المبلغ أكبر من المستحق",
 };
@@ -72,6 +77,7 @@ export default function InfluencersPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [edit, setEdit] = useState<Row | null>(null);
   const [pay, setPay] = useState<Row | null>(null);
 
   const load = useCallback(async () => {
@@ -154,7 +160,12 @@ export default function InfluencersPage() {
             {rows?.map((r) => (
               <tr key={r.id} className="border-t border-gray-50">
                 <td className="p-3">
-                  <div className="font-black tracking-wide">{r.code}</div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-black tracking-wide">{r.code}</span>
+                    <button onClick={() => setEdit(r)} title="تعديل" className="px-2 py-0.5 rounded-full bg-gray-100 hover:bg-gray-200 text-xs font-bold">
+                      ✏️ تعديل
+                    </button>
+                  </div>
                   <div className="text-gray-500 text-xs">
                     {r.influencerName}
                     {r.influencerPhone && ` · ${r.influencerPhone}`}
@@ -202,6 +213,16 @@ export default function InfluencersPage() {
           }}
         />
       )}
+      {edit && (
+        <CreateModal
+          edit={edit}
+          onClose={() => setEdit(null)}
+          onDone={() => {
+            setEdit(null);
+            load();
+          }}
+        />
+      )}
       {pay && (
         <PayModal
           row={pay}
@@ -227,20 +248,36 @@ function Kpi({ label, v, red }: { label: string; v: string | number; red?: boole
 
 const input = "w-full border border-gray-300 rounded-xl p-2.5 mt-1 mb-3";
 
-function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function CreateModal({ onClose, onDone, edit }: { onClose: () => void; onDone: () => void; edit?: Row }) {
   const inMonth = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
-  const [f, setF] = useState({
-    code: "",
-    influencerName: "",
-    influencerPhone: "",
-    discountType: "FREE_DELIVERY",
-    value: "",
-    maxDiscountAmount: "",
-    commissionPerOrder: "100",
-    expiresAt: inMonth,
-    maxUsesTotal: "",
-    minOrderAmount: "",
-  });
+  const n = (v?: number) => (v ? String(v) : "");
+  const [f, setF] = useState(
+    edit
+      ? {
+          code: edit.code,
+          influencerName: edit.influencerName,
+          influencerPhone: edit.influencerPhone,
+          discountType: edit.discountType ?? "FREE_DELIVERY",
+          value: n(edit.value),
+          maxDiscountAmount: n(edit.maxDiscountAmount),
+          commissionPerOrder: String(edit.commissionPerOrder),
+          expiresAt: edit.expiresAt ? edit.expiresAt.slice(0, 10) : inMonth,
+          maxUsesTotal: n(edit.maxUsesTotal),
+          minOrderAmount: n(edit.minOrderAmount),
+        }
+      : {
+          code: "",
+          influencerName: "",
+          influencerPhone: "",
+          discountType: "FREE_DELIVERY",
+          value: "",
+          maxDiscountAmount: "",
+          commissionPerOrder: "100",
+          expiresAt: inMonth,
+          maxUsesTotal: "",
+          minOrderAmount: "",
+        },
+  );
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -248,8 +285,9 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
   const save = async () => {
     setBusy(true);
     setMsg("");
-    const r = await dashPost<{ code: string }>("/dash/addAffiliateCode", {
+    const r = await dashPost<{ code: string }>(edit ? "/dash/updateAffiliateCode" : "/dash/addAffiliateCode", {
       ...f,
+      ...(edit ? { promoId: edit.id } : {}),
       value: Number(f.value) || 0,
       maxDiscountAmount: Number(f.maxDiscountAmount) || 0,
       commissionPerOrder: Number(f.commissionPerOrder) || 0,
@@ -265,7 +303,7 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white rounded-2xl w-full max-w-lg p-5 max-h-[90vh] overflow-y-auto" dir="rtl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-black text-lg mb-4">🎤 كود مؤثر جديد</h2>
+        <h2 className="font-black text-lg mb-4">{edit ? `✏️ تعديل ${edit.code}` : "🎤 كود مؤثر جديد"}</h2>
         <div className="grid grid-cols-2 gap-x-3">
           <label className="text-sm font-bold col-span-2">
             الكود
@@ -332,7 +370,7 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
         <div className="flex gap-2 justify-end">
           <button onClick={onClose} className="px-4 py-2 rounded-full font-bold text-gray-700">إلغاء</button>
           <button onClick={save} disabled={busy || !f.code || !f.influencerName} className="px-5 py-2 rounded-full bg-red-600 text-white font-bold disabled:bg-gray-200 disabled:text-gray-400">
-            {busy ? "…" : "إنشاء"}
+            {busy ? "…" : edit ? "حفظ" : "إنشاء"}
           </button>
         </div>
       </div>
