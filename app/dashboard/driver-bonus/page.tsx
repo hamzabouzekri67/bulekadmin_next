@@ -23,6 +23,8 @@ interface Boost {
   everySeconds: number;
   amount: number;
   max: number;
+  start: string;
+  end: string;
 }
 interface BonusConfig {
   ville: string;
@@ -31,12 +33,12 @@ interface BonusConfig {
   boost: Boost;
 }
 
-const DEFAULT_BOOST: Boost = { enabled: false, everySeconds: 60, amount: 50, max: 300 };
+const DEFAULT_BOOST: Boost = { enabled: false, everySeconds: 60, amount: 50, max: 300, start: "", end: "" };
 
 const ERRORS: Record<string, string> = {
   INVALID_WINDOW: "Plage invalide : heures HH:mm et montant entre 1 et 5000 DA",
   TOO_MANY_WINDOWS: "12 plages maximum",
-  INVALID_BOOST: "Augmentation invalide : toutes les 30–3600 s, montant ≥ 1, maximum ≥ montant (≤ 5000 DA)",
+  INVALID_BOOST: "Augmentation invalide : toutes les 30–3600 s, montant ≥ 1, maximum ≥ montant (≤ 5000 DA), heures début et fin toutes les deux (ou vides)",
   CANNOT_DELETE_DEFAULT: "La configuration par défaut ne peut pas être supprimée",
   FORBIDDEN: "Réservé au super administrateur",
 };
@@ -212,11 +214,39 @@ function ConfigCard({
           />
           <span className="text-gray-600">DA</span>
         </div>
+        <div className={`flex flex-wrap items-center gap-2 text-sm ${b.enabled ? "" : "pointer-events-none opacity-40"}`}>
+          <Clock size={16} className="text-gray-500" />
+          <span className="text-gray-600">Actif de</span>
+          <input
+            type="time"
+            value={b.start}
+            onChange={(e) => setBoost({ start: e.target.value })}
+            className="rounded-lg border border-gray-200 bg-white px-2 py-1"
+          />
+          <span className="text-gray-600">à</span>
+          <input
+            type="time"
+            value={b.end}
+            onChange={(e) => setBoost({ end: e.target.value })}
+            className="rounded-lg border border-gray-200 bg-white px-2 py-1"
+          />
+          {b.start && b.end && b.end <= b.start && b.start !== b.end && (
+            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] text-indigo-700">passe minuit 🌙</span>
+          )}
+          {!b.start && !b.end ? (
+            <span className="text-xs text-gray-500">(vide = toute la journée)</span>
+          ) : (
+            <button onClick={() => setBoost({ start: "", end: "" })} className="text-xs text-gray-500 hover:text-red-600">
+              Toute la journée
+            </button>
+          )}
+        </div>
         {b.enabled && b.everySeconds > 0 && b.amount > 0 && (
           <p className="text-xs text-gray-600">
             Ex. : après {b.everySeconds} s → +{Math.min(b.amount, b.max)} DA · après {b.everySeconds * 2} s → +
             {Math.min(b.amount * 2, b.max)} DA · maximum +{b.max} DA atteint après {steps * b.everySeconds} s. Le livreur
             voit le prix total (pas de « bonus »), payé par Bulek à la livraison.
+            {b.start && b.end ? ` Uniquement entre ${b.start} et ${b.end}.` : " Toute la journée."}
           </p>
         )}
       </div>

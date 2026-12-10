@@ -79,7 +79,9 @@ export default function StoreDeliveriesPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [status, setStatus] = useState("");
   // محلات (طلب سائق من المحل) أو زبائن (Bulek Eats: اشتري لي / أرسل شيئاً)
-  const [who, setWho] = useState<"store" | "client">("store");
+  const [who, setWho] = useState<"store" | "client">(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("who") === "client" ? "client" : "store",
+  );
   const [mode, setMode] = useState("");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);

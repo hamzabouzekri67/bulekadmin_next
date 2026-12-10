@@ -7,7 +7,7 @@ const CANCEL_NOTIFICATION = process.env.NEXT_PUBLIC_CANCEL_NOTIFICATION;
 const NOTIFICATION_SETTINGS = process.env.NEXT_PUBLIC_NOTIFICATION_SETTINGS;
 const SAVE_NOTIFICATION_SETTINGS = process.env.NEXT_PUBLIC_SAVE_NOTIFICATION_SETTINGS;
 
-export type CampaignKind = "manual" | "automatic" | "promo";
+export type CampaignKind = "manual" | "automatic" | "promo" | "home_ad";
 export type CampaignStatus = "queued" | "sent" | "failed" | "cancelled";
 
 export interface NotificationCampaign {
@@ -80,7 +80,8 @@ export async function saveNotificationSettings(
 }
 
 export async function queueNotification(input: {
-  kind: "manual" | "promo";
+  kind: "manual" | "promo" | "home_ad";
+  homeAdId?: string;
   title: string;
   body: string;
   topics: string[];

@@ -17,6 +17,7 @@ import {
 import { useState } from "react";
 import { useUser } from "@/app/context/UserContext";
 import NewAutoOrders from "./components/autoAccepted";
+import ClientErrands from "./components/ClientErrands";
 
 export default function Home() {
   const router = useRouter();
@@ -127,6 +128,7 @@ export default function Home() {
 
       {/* قسم الطلبات */}
       <div className="space-y-6">
+        <ClientErrands />
         {/* إذا كان autoAccepted مفعلاً، نعرض NewAutoOrders وفيها البيانات، وإلا نعرض NewOrders */}
         {user.autoAccepted ? (
           <NewAutoOrders newAutoOrders={newAutoOrders} />
