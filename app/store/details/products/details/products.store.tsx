@@ -5,7 +5,7 @@ import { useCategories } from "@/app/context/CategoryContext";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useMemo, Suspense } from "react";
 import { updateProducts, updateStatusProducts } from "./api/UpdateOrder";
-import { moveProductToCategory, sortStoreProducts } from "@/app/store/api/GetProducts";
+import { checkStatusStore, moveProductToCategory, setCategoryDays, sortStoreProducts } from "@/app/store/api/GetProducts";
 import {
   ArrowDown,
   ArrowRightLeft,
@@ -59,7 +59,33 @@ export function ProductsStore() {
   const orderId = searchParams?.get("orderId") ?? "";
   const id = searchParams.get("id");
 
+  // أيام البيع غير للمحلات «Programmée» (طبخ الدار)
+  const [scheduledStore, setScheduledStore] = useState(false);
+  useEffect(() => {
+    if (!id) return;
+    checkStatusStore(id).then((d) => setScheduledStore(d?.result?.orderMode === "scheduled"));
+  }, [id]);
+
   const category = categories.find((c) => c._id === categoryId);
+
+  // أيام البيع للفئة كاملة: تتطبق على كل أطباقها مرة وحدة
+  const [catgDays, setCatgDays] = useState<number[]>([]);
+  const [catgFrom, setCatgFrom] = useState("");
+  const [catgTo, setCatgTo] = useState("");
+  const [savingCatgDays, setSavingCatgDays] = useState(false);
+  const [catgDaysMsg, setCatgDaysMsg] = useState("");
+  const saveCatgDays = async () => {
+    if (!id || !categoryId) return;
+    setSavingCatgDays(true);
+    setCatgDaysMsg("");
+    const r = await setCategoryDays(id, categoryId, catgDays, catgFrom, catgTo);
+    setSavingCatgDays(false);
+    setCatgDaysMsg(r?.status ? `تم ✓ (${r.result?.count ?? 0} طبق)` : r?.message || "خطأ");
+    if (r?.status) {
+      setLocalProducts((ps) => ps.map((p) => ({ ...p, availableDays: catgDays, availableFrom: catgFrom, availableTo: catgTo })));
+      void fetchCategories(id, orderId || null);
+    }
+  };
   const [localProducts, setLocalProducts] = useState<Product[]>(
     category?.products || [],
   );
@@ -137,6 +163,13 @@ export function ProductsStore() {
     description: "",
     comparePrice: 0,
     maxCount: "",
+    availableDays: [] as number[],
+    availableFrom: "",
+    availableTo: "",
+    promoPercent: "",
+    promoDays: [] as number[],
+    promoFrom: "",
+    promoTo: "",
     supplements: [] as NewSupplementType[],
   });
 
@@ -168,6 +201,13 @@ export function ProductsStore() {
       description: "",
       comparePrice: 0,
       maxCount: "",
+      availableDays: [],
+      availableFrom: "",
+      availableTo: "",
+      promoPercent: "",
+      promoDays: [],
+      promoFrom: "",
+      promoTo: "",
       supplements: [],
     });
     setImagePreview("");
@@ -189,6 +229,13 @@ export function ProductsStore() {
         product.maxCount && product.maxCount > 0
           ? String(product.maxCount)
           : "",
+      availableDays: product.availableDays ?? [],
+      availableFrom: product.availableFrom ?? "",
+      availableTo: product.availableTo ?? "",
+      promoPercent: product.promoPercent ? String(product.promoPercent) : "",
+      promoDays: product.promoDays ?? [],
+      promoFrom: product.promoFrom ?? "",
+      promoTo: product.promoTo ?? "",
       supplements: (product.supplements as NewSupplementType[]) || [],
     });
     setImagePreview(product.image || "");
@@ -381,6 +428,13 @@ export function ProductsStore() {
         "maxCount",
         String(Math.max(0, Math.floor(Number(newProduct.maxCount) || 0))),
       );
+      formData.append("availableDays", newProduct.availableDays.join(","));
+      formData.append("availableFrom", newProduct.availableFrom);
+      formData.append("availableTo", newProduct.availableTo);
+      formData.append("promoPercent", newProduct.promoPercent || "0");
+      formData.append("promoDays", newProduct.promoDays.join(","));
+      formData.append("promoFrom", newProduct.promoFrom);
+      formData.append("promoTo", newProduct.promoTo);
       formData.append("supplements", JSON.stringify(newProduct.supplements));
 
       const response = await updateProducts(formData);
@@ -520,6 +574,47 @@ export function ProductsStore() {
             <PlusCircle size={18} />
             <span>إضافة منتج جديد</span>
           </button>
+        </div>
+      )}
+
+      {/* أيام البيع للفئة كاملة — محلات «Programmée» برك */}
+      {order?.id === undefined && (
+        <div className="mb-4 rounded-2xl border border-orange-200 bg-orange-50/60 p-3 md:p-4">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-sm font-black text-gray-800">أيام وساعات البيع للفئة كاملة</span>
+            <span className="text-[11px] text-gray-500">فارغ = دائماً · تتطبق على كل أطباق الفئة</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"].map((d, i) => {
+              const on = catgDays.includes(i);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setCatgDays(on ? catgDays.filter((x) => x !== i) : [...catgDays, i].sort())}
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                    on ? "border-orange-500 bg-orange-500 text-white" : "border-gray-200 bg-white text-gray-700"
+                  }`}
+                >
+                  {d}
+                </button>
+              );
+            })}
+            <span className="flex items-center gap-1" dir="ltr">
+              <input type="time" value={catgFrom} onChange={(e) => setCatgFrom(e.target.value)} className="rounded-lg border border-gray-200 bg-white px-1.5 py-1 text-xs text-black" />
+              <span className="text-gray-400">→</span>
+              <input type="time" value={catgTo} onChange={(e) => setCatgTo(e.target.value)} className="rounded-lg border border-gray-200 bg-white px-1.5 py-1 text-xs text-black" />
+            </span>
+            <button
+              type="button"
+              disabled={savingCatgDays}
+              onClick={() => void saveCatgDays()}
+              className="mr-auto rounded-xl bg-gray-900 px-4 py-1.5 text-xs font-black text-white disabled:opacity-50"
+            >
+              {savingCatgDays ? "..." : "تطبيق على الفئة"}
+            </button>
+          </div>
+          {!!catgDaysMsg && <p className="mt-2 text-xs font-bold text-gray-600">{catgDaysMsg}</p>}
         </div>
       )}
 
@@ -827,6 +922,107 @@ export function ProductsStore() {
                   className="w-full border p-2.5 rounded-xl focus:ring-2 focus:ring-orange-500 bg-white outline-none text-black text-sm transition-all"
                   placeholder="بدون حد، مثال الزيت: 1"
                 />
+              </div>
+
+              {/* أيام البيع: ما تختار والو = كل الأيام (مثلاً كسكسي غير الثلاثاء) — محلات «Programmée» برك */}
+              {(
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  أيام البيع <span className="font-normal text-gray-400">(فارغ = كل الأيام)</span>
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"].map((d, i) => {
+                    const on = newProduct.availableDays.includes(i);
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() =>
+                          setNewProduct({
+                            ...newProduct,
+                            availableDays: on
+                              ? newProduct.availableDays.filter((x) => x !== i)
+                              : [...newProduct.availableDays, i].sort(),
+                          })
+                        }
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                          on ? "border-orange-500 bg-orange-500 text-white" : "border-gray-200 bg-white text-gray-700"
+                        }`}
+                      >
+                        {d}
+                      </button>
+                    );
+                  })}
+                </div>
+                <label className="block text-xs font-bold text-gray-700 mt-3 mb-1">
+                  ساعات البيع <span className="font-normal text-gray-400">(فارغ = كل النهار، مثلاً فطور 07:00 → 11:00)</span>
+                </label>
+                <div className="flex items-center gap-2" dir="ltr">
+                  <input
+                    type="time"
+                    value={newProduct.availableFrom}
+                    onChange={(e) => setNewProduct({ ...newProduct, availableFrom: e.target.value })}
+                    className="border p-2 rounded-xl bg-white text-black text-sm"
+                  />
+                  <span className="text-gray-400">→</span>
+                  <input
+                    type="time"
+                    value={newProduct.availableTo}
+                    onChange={(e) => setNewProduct({ ...newProduct, availableTo: e.target.value })}
+                    className="border p-2 rounded-xl bg-white text-black text-sm"
+                  />
+                  {(newProduct.availableFrom || newProduct.availableTo) && (
+                    <button
+                      type="button"
+                      onClick={() => setNewProduct({ ...newProduct, availableFrom: "", availableTo: "" })}
+                      className="text-xs font-bold text-red-600"
+                    >
+                      مسح
+                    </button>
+                  )}
+                </div>
+              </div>
+              )}
+
+              {/* عرض بالوقت (Happy hour) */}
+              <div className="rounded-xl border border-red-100 bg-red-50/40 p-3">
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  عرض بالوقت <span className="font-normal text-gray-400">(مثلاً −20% من 15:00 حتى 17:00؛ فارغ = بلا عرض)</span>
+                </label>
+                <div className="flex flex-wrap items-center gap-2" dir="ltr">
+                  <input
+                    type="number"
+                    min={0}
+                    max={90}
+                    placeholder="%"
+                    value={newProduct.promoPercent}
+                    onChange={(e) => setNewProduct({ ...newProduct, promoPercent: e.target.value.replace(/[^\d]/g, "") })}
+                    className="w-20 border p-2 rounded-xl bg-white text-black text-sm"
+                  />
+                  <input type="time" value={newProduct.promoFrom} onChange={(e) => setNewProduct({ ...newProduct, promoFrom: e.target.value })} className="border p-2 rounded-xl bg-white text-black text-sm" />
+                  <span className="text-gray-400">→</span>
+                  <input type="time" value={newProduct.promoTo} onChange={(e) => setNewProduct({ ...newProduct, promoTo: e.target.value })} className="border p-2 rounded-xl bg-white text-black text-sm" />
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"].map((d, i) => {
+                    const on = newProduct.promoDays.includes(i);
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() =>
+                          setNewProduct({
+                            ...newProduct,
+                            promoDays: on ? newProduct.promoDays.filter((x) => x !== i) : [...newProduct.promoDays, i].sort(),
+                          })
+                        }
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${on ? "border-red-600 bg-red-600 text-white" : "border-gray-200 bg-white text-gray-700"}`}
+                      >
+                        {d}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* الخانة الجديدة: السعر قبل الخصم (اختياري) */}

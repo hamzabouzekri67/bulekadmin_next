@@ -125,6 +125,7 @@ export async function updateStoreDetails(
   updateData: {
     phoneNumber: string;
     timeP: string;
+    orderMode?: "instant" | "scheduled" | "both";
     workdays: Workday[];
     secondaryPhones: string[];
     tag?: string[];

@@ -138,6 +138,9 @@ export default function AppVersionsPage() {
         <Smartphone className="text-[#e91818]" /> نسخ التطبيقات · Versions des applications
       </h1>
 
+      <ClientAssistantToggle />
+      <DriverAiCallToggle />
+
       {/* النسخ */}
       <section className="space-y-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
         {!v ? (
@@ -285,5 +288,162 @@ export default function AppVersionsPage() {
         )}
       </section>
     </div>
+  );
+}
+
+
+/** Bulek AI (مساعد الزبون ✨): إظهار/إخفاء الزر في الرئيسية — يتطبّق في أقل من دقيقة، بلا تحديث التطبيق */
+function ClientAssistantToggle() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    dashPost<{ enabled: boolean }>("/dash/clientAssistant", {}).then((r) => {
+      if (r?.status && r.result) setEnabled(r.result.enabled);
+    });
+  }, []);
+  const toggle = async () => {
+    if (enabled === null) return;
+    setBusy(true);
+    setMsg(null);
+    const r = await dashPost<{ enabled: boolean }>("/dash/saveClientAssistant", { enabled: !enabled });
+    setBusy(false);
+    if (r?.status && r.result) {
+      setEnabled(r.result.enabled);
+      setMsg({ ok: true, text: r.result.enabled ? "تم التشغيل (يبان في أقل من دقيقة)" : "تم الإخفاء (يختفي في أقل من دقيقة)" });
+    } else {
+      setMsg({ ok: false, text: "فشل الحفظ" });
+    }
+  };
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h2 className="font-bold text-gray-800">✨ Bulek AI · Assistant client</h2>
+          <p className="mt-1 text-sm text-gray-500">
+            زر المساعد الذكي في الصفحة الرئيسية عند الزبون. كي يكون مخفي، المحادثة تتمنع ثاني من السيرفر (حتى النسخ القديمة).
+          </p>
+        </div>
+        {enabled === null ? (
+          <Loader2 size={18} className="animate-spin text-gray-400" />
+        ) : (
+          <button
+            onClick={toggle}
+            disabled={busy}
+            className={`relative h-7 w-12 shrink-0 rounded-full transition ${enabled ? "bg-[#e91818]" : "bg-gray-300"} disabled:opacity-60`}
+            title={enabled ? "ظاهر" : "مخفي"}
+          >
+            <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${enabled ? "left-[22px]" : "left-0.5"}`} />
+          </button>
+        )}
+      </div>
+      {msg && <p className={`text-sm ${msg.ok ? "text-green-700" : "text-red-600"}`}>{msg.text}</p>}
+    </section>
+  );
+}
+
+/** مساعد السائق (AI): إظهار/إخفاء الزر + حدود الاستعمال (التكلفة) */
+type AiCfg = { enabled: boolean; perOrder: number; perDay: number; maxMinutes: number; maxEdits: number };
+const AI_FIELDS: { k: Exclude<keyof AiCfg, "enabled">; label: string; hint: string; min: number; max: number }[] = [
+  { k: "perDay", label: "مكالمات لكل سائق في النهار", hint: "1 – 500", min: 1, max: 500 },
+  { k: "perOrder", label: "مكالمات لكل طلبية", hint: "1 – 50", min: 1, max: 50 },
+  { k: "maxMinutes", label: "مدة المكالمة القصوى (دقايق)", hint: "1 – 10", min: 1, max: 10 },
+  { k: "maxEdits", label: "تعديلات لكل طلبية", hint: "1 – 50", min: 1, max: 50 },
+];
+
+function DriverAiCallToggle() {
+  const [cfg, setCfg] = useState<AiCfg | null>(null);
+  const [saved, setSaved] = useState<AiCfg | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    dashPost<AiCfg>("/dash/driverAiCall", {}).then((r) => {
+      if (r?.status && r.result) {
+        setCfg(r.result);
+        setSaved(r.result);
+      }
+    });
+  }, []);
+  const save = async (next: AiCfg) => {
+    setBusy(true);
+    setMsg(null);
+    const r = await dashPost<AiCfg>("/dash/saveDriverAiCall", next);
+    setBusy(false);
+    if (r?.status && r.result) {
+      setCfg(r.result);
+      setSaved(r.result);
+      setMsg({ ok: true, text: "تم الحفظ (يتطبّق في أقل من دقيقة)" });
+    } else {
+      const x = r as { code?: string; field?: string } | null;
+      setMsg({ ok: false, text: x?.code === "INVALID_VALUE" ? `قيمة غير صحيحة (${x.field})` : "فشل الحفظ" });
+    }
+  };
+  const dirty = !!cfg && !!saved && AI_FIELDS.some((f) => cfg[f.k] !== saved[f.k]);
+  // تقدير أسوأ حالة لسائق واحد في الشهر (≈ 0.04$ للدقيقة، سعر تقريبي)
+  const worst = cfg ? Math.round(cfg.perDay * cfg.maxMinutes * 0.04 * 30) : 0;
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h2 className="font-bold text-gray-800">📞 مساعد السائق (AI) · Assistant chauffeur</h2>
+          <p className="mt-1 text-sm text-gray-500">
+            زر «الزبون حب يبدّل؟» في صفحة الطلبية عند السائق. كي يكون مخفي، المكالمة تتمنع ثاني من السيرفر.
+          </p>
+        </div>
+        {!cfg ? (
+          <Loader2 size={18} className="animate-spin text-gray-400" />
+        ) : (
+          <button
+            onClick={() => save({ ...(saved ?? cfg), enabled: !cfg.enabled })}
+            disabled={busy}
+            className={`relative h-7 w-12 shrink-0 rounded-full transition ${cfg.enabled ? "bg-[#e91818]" : "bg-gray-300"} disabled:opacity-60`}
+            title={cfg.enabled ? "ظاهر" : "مخفي"}
+          >
+            <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${cfg.enabled ? "left-[22px]" : "left-0.5"}`} />
+          </button>
+        )}
+      </div>
+
+      {cfg && (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {AI_FIELDS.map((f) => (
+              <label key={f.k} className="block text-sm">
+                <span className="font-semibold text-gray-800">{f.label}</span>
+                <input
+                  type="number"
+                  min={f.min}
+                  max={f.max}
+                  className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-[#e91818] focus:outline-none"
+                  value={cfg[f.k]}
+                  onChange={(e) => setCfg({ ...cfg, [f.k]: Number(e.target.value) })}
+                />
+                <span className="mt-0.5 block text-xs text-gray-500">{f.hint}</span>
+              </label>
+            ))}
+          </div>
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            أسوأ حالة لسائق واحد (يستعمل كامل الحد كل نهار): تقريباً <b>{worst}$</b> في الشهر — تقدير بسعر تقريبي، الحقيقي في Google AI Studio.
+          </p>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => save(cfg)}
+              disabled={!dirty || busy}
+              className="flex items-center gap-2 rounded-lg bg-[#e91818] px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+            >
+              {busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} حفظ
+            </button>
+            {dirty && (
+              <button onClick={() => setCfg(saved)} className="text-sm text-gray-500 hover:underline">
+                إلغاء
+              </button>
+            )}
+            {msg && <span className={`text-sm ${msg.ok ? "text-green-600" : "text-red-600"}`}>{msg.text}</span>}
+          </div>
+        </>
+      )}
+    </section>
   );
 }

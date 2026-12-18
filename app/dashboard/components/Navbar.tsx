@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { usePathname } from "next/navigation";
 import { Preferences } from "@capacitor/preferences";
 import {
+  Stamp,
   Menu,
   List,
   Users,
@@ -226,6 +227,12 @@ export default function AppBar() {
       roles: ["super_admin"],
     },
     {
+      href: "/dashboard/flash-deals",
+      label: t("nav.flashDeals"),
+      icon: <Zap size={20} />,
+      roles: ["super_admin"],
+    },
+    {
       href: "/dashboard/home-ads",
       label: t("nav.homeAds"),
       icon: <Megaphone size={20} />,
@@ -241,6 +248,18 @@ export default function AppBar() {
       href: "/dashboard/cashback",
       label: t("nav.cashback"),
       icon: <HandCoins size={20} />,
+      roles: ["super_admin"],
+    },
+    {
+      href: "/dashboard/app-offers",
+      label: t("nav.appOffers"),
+      icon: <Gift size={20} />,
+      roles: ["super_admin"],
+    },
+    {
+      href: "/dashboard/stamp-cards",
+      label: t("nav.stampCards"),
+      icon: <Stamp size={20} />,
       roles: ["super_admin"],
     },
     {

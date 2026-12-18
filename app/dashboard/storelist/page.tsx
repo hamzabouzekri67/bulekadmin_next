@@ -1,4 +1,5 @@
 "use client";
+import StoreStampCard from "./StoreStampCard";
 import {
   Filter,
   Search,
@@ -89,6 +90,7 @@ export default function ListStore() {
   const [editLoc, setEditLoc] = useState<{ lat: number; lng: number } | null>(null);
   const [locDirty, setLocDirty] = useState(false);
   const [editTimeP, setEditTimeP] = useState("");
+  const [editOrderMode, setEditOrderMode] = useState<"instant" | "scheduled" | "both">("both");
   const [editWorkdays, setEditWorkdays] = useState<Workday[]>([]);
 
   // حالة الأرقام الاحتياطية (secondaryPhones)
@@ -228,6 +230,7 @@ export default function ListStore() {
       setLocDirty(false);
     }
     setEditTimeP(store.timeP || "");
+    setEditOrderMode(store.orderMode ?? "both");
 
     // أوقات العمل
     const initialWorkdays =
@@ -340,6 +343,7 @@ export default function ListStore() {
     const result = await updateStoreDetails(selectedStore._id, {
       phoneNumber: trimmedPhone,
       timeP: editTimeP,
+      orderMode: editOrderMode,
       workdays: editWorkdays,
       secondaryPhones: editSecondaryPhones,
       ...(tagsDirty ? { tag: editTags.map((item) => item.id) } : {}),
@@ -359,6 +363,7 @@ export default function ListStore() {
               ...s,
               phoneNumber: trimmedPhone,
               timeP: editTimeP,
+              orderMode: editOrderMode,
               workdays: editWorkdays,
               secondaryPhones: editSecondaryPhones,
               ...(isSuperAdmin ? { taxPercent: taxPercent ?? null, sponsored } : {}),
@@ -805,6 +810,8 @@ export default function ListStore() {
                 />
               )}
 
+              {selectedStore && user?.role === "super_admin" && <StoreStampCard storeId={selectedStore._id} />}
+
               <StoreLocationPicker
                 value={editLoc}
                 onChange={(v) => {
@@ -1021,6 +1028,33 @@ export default function ListStore() {
                   onChange={(e) => setEditTimeP(e.target.value)}
                   className="w-full border border-gray-300 px-3 py-2 bg-gray-50 outline-none text-sm font-medium"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-widest text-gray-700 mb-2">
+                  Type de commande
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ["instant", "Immédiate", "Commande pour maintenant"],
+                      ["scheduled", "Programmée", "Sur commande (ex : cuisine maison)"],
+                      ["both", "Les deux", "Maintenant ou programmée"],
+                    ] as const
+                  ).map(([v, l, h]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setEditOrderMode(v)}
+                      className={`border px-2 py-2 text-left ${
+                        editOrderMode === v ? "border-black bg-black text-white" : "border-gray-300 bg-gray-50 text-black"
+                      }`}
+                    >
+                      <div className="text-sm font-bold">{l}</div>
+                      <div className={`text-[11px] ${editOrderMode === v ? "text-gray-300" : "text-gray-500"}`}>{h}</div>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div>

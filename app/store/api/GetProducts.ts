@@ -312,3 +312,21 @@ export async function updateCategoriesOrder(
     throw error;
   }
 }
+
+const SET_CATEGORY_DAYS =
+  process.env.NEXT_PUBLIC_SET_CATEGORY_DAYS || "/dash/setCategoryDays";
+
+/** أيام البيع لفئة كاملة (محلات «Programmée»). */
+export async function setCategoryDays(storeId: string, categoryId: string, days: number[], from = "", to = "") {
+  try {
+    const { value: token } = await Preferences.get({ key: "token" });
+    const res = await fetch(`${API_URL}${SET_CATEGORY_DAYS}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ storeId, categoryId, days, from, to }),
+    });
+    return (await res.json()) as { status?: boolean; message?: string; result?: { count: number } };
+  } catch {
+    return { status: false, message: "تعذر الاتصال بالخادم" };
+  }
+}

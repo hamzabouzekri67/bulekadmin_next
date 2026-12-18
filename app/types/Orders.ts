@@ -216,6 +216,14 @@ export type Product = {
   supIds: string[];
   discount: number;
   maxCount?: number;
+  /** أيام البيع (0=الأحد…6)؛ فارغ = كل الأيام */
+  availableDays?: number[];
+  availableFrom?: string;
+  availableTo?: string;
+  promoPercent?: number;
+  promoDays?: number[];
+  promoFrom?: string;
+  promoTo?: string;
 };
 
 export type Supplement = {

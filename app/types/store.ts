@@ -17,6 +17,8 @@ export interface GeoPoint {
 
 export interface StoreData {
   _id: string;
+  /** instant | scheduled (مبرمج برك، مثلاً من الدار) | both */
+  orderMode?: "instant" | "scheduled" | "both";
   clientId: string;
   name: string;
   namefamilly: string;
