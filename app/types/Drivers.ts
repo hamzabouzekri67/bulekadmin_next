@@ -22,6 +22,9 @@ export type DriverData =  {
   typeVehicle?: string
   numberVehicle?: string
   disabledReason?: string | null
+  isBanned?: boolean
+  bannedUntil?: string | null
+  panneCount?: number
 }
 
 export interface DriverPosition {

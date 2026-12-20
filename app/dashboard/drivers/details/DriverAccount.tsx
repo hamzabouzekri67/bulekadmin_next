@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Preferences } from "@capacitor/preferences";
 import Image from "next/image";
-import { Ban, CheckCircle2, FileText, Loader2, Pencil, Save, Upload, X, ZoomIn } from "lucide-react";
+import { Ban, CheckCircle2, Clock, FileText, Loader2, Pencil, Save, Upload, X, ZoomIn } from "lucide-react";
 import { dashPost } from "@/lib/dashApi";
 import type { DriverData } from "@/app/types/Drivers";
 
@@ -20,6 +20,7 @@ const ERR: Record<string, string> = {
   NOTHING_TO_SAVE: "لا يوجد تغيير",
   REASON_REQUIRED: "سبب التعطيل مطلوب",
   NOT_REVIEWED: "السائق لم يُراجع بعد — اقبله من صفحة المراجعة",
+  NOT_BANNED: "السائق غير محظور (انتهى الحظر أو أُلغي)",
   DRIVER_DELETED: "الحساب محذوف",
   NOT_FOUND: "السائق غير موجود",
   FORBIDDEN: "ليست لديك صلاحية على هذه المنطقة",
@@ -89,6 +90,7 @@ export default function DriverAccount({ driver, onChanged }: { driver: DriverDat
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
   const [canDocs, setCanDocs] = useState(false);
+  const [now] = useState(() => Date.now());
   const [uploading, setUploading] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const pendingSlot = useRef<string>("");
@@ -169,6 +171,20 @@ export default function DriverAccount({ driver, onChanged }: { driver: DriverDat
     } else setMsg({ ok: false, text: (r?.code && ERR[r.code]) || "فشلت العملية" });
   };
 
+  // حظر مؤقت 24 ساعة بعد «عطل / مشكلة السائق» — منفصل عن تعطيل الحساب
+  const banned = d.isBanned === true && !!d.bannedUntil && new Date(d.bannedUntil).getTime() > now;
+
+  const unban = async () => {
+    if (!confirm("إلغاء الحظر المؤقت؟ سيستقبل السائق الطلبات من جديد.")) return;
+    setBusy(true);
+    setMsg(null);
+    const r = await dashPost("/dash/unbanDriver", { driverId: d._id });
+    setBusy(false);
+    if (r?.status || r?.code === "NOT_BANNED") onChanged({ isBanned: false, bannedUntil: null });
+    if (r?.status) setMsg({ ok: true, text: "تم إلغاء الحظر" });
+    else setMsg({ ok: false, text: (r?.code && ERR[r.code]) || "فشلت العملية" });
+  };
+
   const field = (k: keyof Editable, label: string, opts: { ltr?: boolean; list?: string } = {}) => (
     <label className="block">
       <span className="text-[11px] font-bold text-gray-500">{label}</span>
@@ -194,6 +210,7 @@ export default function DriverAccount({ driver, onChanged }: { driver: DriverDat
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-bold text-gray-900">حساب السائق</h3>
           <span className={`text-[11px] font-black px-2.5 py-0.5 rounded-full ${st.cls}`}>{st.label}</span>
+          {banned && <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700">محظور مؤقتاً</span>}
         </div>
         <div className="flex flex-wrap gap-2">
           {!editing ? (
@@ -227,6 +244,22 @@ export default function DriverAccount({ driver, onChanged }: { driver: DriverDat
           ) : null}
         </div>
       </div>
+
+      {banned && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2.5">
+          <p className="flex items-center gap-1.5 text-xs text-orange-800">
+            <Clock size={14} className="shrink-0" />
+            <span>
+              محظور مؤقتاً بسبب عطل أثناء طلب، لا يستقبل طلبات حتى{" "}
+              <b dir="ltr">{new Date(String(d.bannedUntil)).toLocaleString("fr-FR", { timeZone: "Africa/Algiers", dateStyle: "short", timeStyle: "short" })}</b>
+              {(d.panneCount ?? 0) > 0 && <> — عدد الأعطال: {d.panneCount}</>}
+            </span>
+          </p>
+          <button onClick={unban} disabled={busy} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-green-600 text-white text-xs font-bold disabled:opacity-50">
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />} إلغاء الحظر
+          </button>
+        </div>
+      )}
 
       {status === "disabled" && d.disabledReason && (
         <p className="mb-4 text-xs text-red-700 bg-red-50 border border-red-100 rounded-xl px-3 py-2">سبب التعطيل: {d.disabledReason}</p>
