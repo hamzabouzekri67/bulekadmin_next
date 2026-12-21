@@ -20,7 +20,7 @@ type MonthRow = {
   marketingOrders: number; marketingRewards: number; marketingManual: number; marketing: number;
   driverIncentives: number; compensation: number; operatingOpex: number;
   opex: number; opexEntered: boolean; netProfit: number;
-  driverSupportByVille: Record<string, { boost: number; bonus: number; rewards: number; total: number }>;
+  driverSupportByVille: Record<string, { boost: number; bonus: number; rewards: number; total: number; orders: number }>;
 };
 type PeriodKey = "30d" | "1m" | "3m" | "6m" | "12m" | "60m" | "all";
 const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
@@ -481,25 +481,36 @@ function DriverSupportMonthly({ monthly, periodKey }: { monthly: MonthRow[]; per
   if (!villes.length) return null;
   const rowTotal = (m: MonthRow) => villes.reduce((s, v) => s + (m.driverSupportByVille?.[v]?.total ?? 0), 0);
   const sumRows = (rows: MonthRow[]) => {
-    const per: Record<string, { boost: number; bonus: number; rewards: number; total: number }> = {};
+    const per: Record<string, { boost: number; bonus: number; rewards: number; total: number; orders: number }> = {};
     for (const m of rows)
       for (const v of villes) {
         const c = m.driverSupportByVille?.[v];
         if (!c) continue;
-        const t = (per[v] ??= { boost: 0, bonus: 0, rewards: 0, total: 0 });
-        t.boost += c.boost; t.bonus += c.bonus; t.rewards += c.rewards; t.total += c.total;
+        const t = (per[v] ??= { boost: 0, bonus: 0, rewards: 0, total: 0, orders: 0 });
+        t.boost += c.boost; t.bonus += c.bonus; t.rewards += c.rewards; t.total += c.total; t.orders += c.orders;
       }
     return per;
   };
-  const tip = (v: string, c?: { boost: number; bonus: number; rewards: number; total: number }) =>
-    c ? `${v}: Boost ${int(c.boost)} + بونص ${int(c.bonus)} + تحديات ${int(c.rewards)} = ${int(c.total)} دج` : `${v}: 0`;
+  const tip = (v: string, c?: { boost: number; bonus: number; rewards: number; total: number; orders: number }) =>
+    c
+      ? `${v}: ${int(c.orders)} طلب · Boost ${int(c.boost)} + بونص ${int(c.bonus)} + تحديات ${int(c.rewards)} = ${int(c.total)} دج` +
+        (c.orders ? ` · ${int(c.total / c.orders)} دج/طلب` : "")
+      : `${v}: لا طلبات ولا دعم`;
+  const Cell = ({ c }: { c?: { boost: number; bonus: number; rewards: number; total: number; orders: number } }) => (
+    <>
+      <div className="font-bold">{int(c?.total ?? 0)}</div>
+      <div className="font-normal text-gray-500">{int(c?.orders ?? 0)} طلب</div>
+    </>
+  );
+  const rowOrders = (m: MonthRow) => villes.reduce((s, v) => s + (m.driverSupportByVille?.[v]?.orders ?? 0), 0);
   const footer: [string, MonthRow[]][] =
     periodKey === "all"
       ? [["المجموع (منذ الإطلاق)", monthly]]
       : [["مجموع الفترة", monthly.filter((m) => m.inPeriod)], ["المجموع (منذ الإطلاق)", monthly]];
   return (
     <div className="bg-white rounded-2xl border p-4 overflow-x-auto" dir="rtl">
-      <h3 className="font-black text-gray-800 mb-2 text-sm">دعم السائقين لكل شهر حسب الولاية (دج)</h3>
+      <h3 className="font-black text-gray-800 mb-2 text-sm">دعم السائقين وعدد الطلبات لكل شهر حسب الولاية</h3>
+      <p className="text-[11px] text-gray-500 mb-2">في كل خانة: الدعم بالدينار، وتحته عدد طلبات الطعام المكتملة.</p>
       <table className="w-full text-xs">
         <thead>
           <tr className="text-gray-500 border-b">
@@ -511,6 +522,7 @@ function DriverSupportMonthly({ monthly, periodKey }: { monthly: MonthRow[]; per
         <tbody>
           {monthly.map((m) => {
             const t = rowTotal(m);
+            const ords = rowOrders(m);
             return (
               <tr key={m.month} className={`border-t ${m.inPeriod && periodKey !== "all" ? "bg-amber-50" : ""}`}>
                 <td className="p-2 font-bold whitespace-nowrap">{m.month}{m.partial && <span className="text-amber-600 font-normal"> (جارٍ)</span>}</td>
@@ -518,11 +530,14 @@ function DriverSupportMonthly({ monthly, periodKey }: { monthly: MonthRow[]; per
                   const c = m.driverSupportByVille?.[v];
                   return (
                     <td key={v} className={`p-2 tabular-nums ${c ? "" : "text-gray-300"}`} title={tip(v, c)}>
-                      {c ? int(c.total) : "0"}
+                      <Cell c={c} />
                     </td>
                   );
                 })}
-                <td className="p-2 font-bold tabular-nums">{int(t)}</td>
+                <td className="p-2 tabular-nums" title={ords ? `${int(t / ords)} دج دعم لكل طلب` : ""}>
+                  <div className="font-bold">{int(t)}</div>
+                  <div className="text-gray-500">{int(ords)} طلب</div>
+                </td>
               </tr>
             );
           })}
@@ -534,18 +549,21 @@ function DriverSupportMonthly({ monthly, periodKey }: { monthly: MonthRow[]; per
                 <td className="p-2 whitespace-nowrap">{label}</td>
                 {villes.map((v) => (
                   <td key={v} className="p-2 tabular-nums" title={tip(v, per[v])}>
-                    {int(per[v]?.total ?? 0)}
-                    {all > 0 && <div className="font-normal text-gray-500">{(((per[v]?.total ?? 0) * 100) / all).toFixed(1)}%</div>}
+                    <Cell c={per[v]} />
+                    {all > 0 && <div className="font-normal text-gray-500">{(((per[v]?.total ?? 0) * 100) / all).toFixed(1)}% من الدعم</div>}
                   </td>
                 ))}
-                <td className="p-2 tabular-nums">{int(all)}</td>
+                <td className="p-2 tabular-nums">
+                  <div>{int(all)}</div>
+                  <div className="font-normal text-gray-500">{int(villes.reduce((s, v) => s + (per[v]?.orders ?? 0), 0))} طلب</div>
+                </td>
               </tr>
             );
           })}
         </tbody>
       </table>
       <p className="mt-2 text-[11px] text-gray-500">
-        مرّر الفأرة على أي خانة لرؤية التفصيل (Boost + بونص + تحديات). مجموع كل شهر = «حوافز السائقين» في التسويق لنفس الشهر.
+        مرّر الفأرة على أي خانة لرؤية التفصيل (عدد الطلبات، Boost + بونص + تحديات، الدعم لكل طلب). مجموع كل شهر = «حوافز السائقين» في التسويق لنفس الشهر.
         Boost والبونص حسب ولاية المحل وشهر إكمال الطلب، والتحديات حسب ولاية السائق وشهر الصرف.
       </p>
     </div>
