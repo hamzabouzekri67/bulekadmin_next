@@ -302,6 +302,8 @@ export default function BusinessReportPage() {
           </div>
         </div>
 
+        <ProfitStatement pf={pf} monthsTxt={monthsTxt} multiMonth={multiMonth} missingTxt={missingOpex ? missingTxt : ""} />
+
         <QTable title="Operations" titleAr="العمليات" rows={opsRows} />
 
         {o.regions.length > 0 && (
@@ -464,6 +466,81 @@ export default function BusinessReportPage() {
 }
 
 type Row = { n: number; en: string; ar: string; value: string; hint?: string; tone?: "pos" | "neg"; warn?: boolean };
+
+/** بيان صافي الربح: الإيرادات − التسويق ودعم المنصة − المصاريف الأخرى */
+function ProfitStatement({ pf, monthsTxt, multiMonth, missingTxt }: { pf: Profit; monthsTxt: string; multiMonth: boolean; missingTxt: string }) {
+  const n = Math.max(1, pf.months.length);
+  const otherOpex = pf.opex.salaries + pf.opex.servers + pf.opex.other;
+  const net = pf.netProfit;
+  const margin = pf.platformRevenue > 0 ? Math.round((net / pf.platformRevenue) * 1000) / 10 : null;
+  const lines: { label: string; value: number; sub?: boolean; bold?: boolean }[] = [
+    { label: "إيرادات المنصة (عمولة + رسوم خدمة + حصة التوصيل)", value: pf.platformRevenue, bold: true },
+    { label: "التسويق ودعم المنصة", value: -pf.marketing.total, bold: true },
+    { label: "تمويل الطلبات (برومو، توصيل مجاني، عروض، كاش باك)", value: -pf.marketing.orders, sub: true },
+    { label: "حوافز السائقين (بونص، Boost، تحديات)", value: -pf.marketing.drivers, sub: true },
+    { label: "مكافآت الدعوة والولاء وعمولات المؤثرين", value: -pf.marketing.rewards, sub: true },
+    { label: "تعويضات الزبائن", value: -pf.marketing.compensation, sub: true },
+    { label: "تسويق مُدخل (إعلانات، مؤثرون...)", value: -pf.marketing.manual, sub: true },
+    { label: "المصاريف الأخرى", value: -otherOpex, bold: true },
+    { label: "الأجور", value: -pf.opex.salaries, sub: true },
+    { label: "السيرفرات", value: -pf.opex.servers, sub: true },
+    { label: "أخرى", value: -pf.opex.other, sub: true },
+  ];
+  const cell = (v: number) => (v === 0 ? "0" : `${v < 0 ? "−" : ""}${int(Math.abs(v))}`);
+  return (
+    <div className="bg-white rounded-2xl border p-4" dir="rtl">
+      <div className="flex flex-wrap items-end justify-between gap-3 mb-3">
+        <div>
+          <h2 className="font-black text-gray-800">بيان صافي الربح — Net profit</h2>
+          <p className="text-[11px] text-gray-500">{monthsTxt}</p>
+        </div>
+        <div className="flex gap-3">
+          <div className={`rounded-xl px-4 py-2 border ${net >= 0 ? "bg-green-50 border-green-200" : "bg-red-50 border-red-200"}`}>
+            <div className="text-[11px] text-gray-600">{net >= 0 ? "✔ صافي الربح" : "✖ صافي الخسارة"}{multiMonth ? " (المجموع)" : ""}</div>
+            <div className={`text-xl font-black ${net >= 0 ? "text-green-700" : "text-red-600"}`}>{da(net)}</div>
+          </div>
+          {multiMonth && (
+            <div className="rounded-xl px-4 py-2 border bg-gray-50">
+              <div className="text-[11px] text-gray-600">متوسط شهري</div>
+              <div className={`text-xl font-black ${net >= 0 ? "text-green-700" : "text-red-600"}`}>{da(net / n)}</div>
+            </div>
+          )}
+          <div className="rounded-xl px-4 py-2 border bg-gray-50">
+            <div className="text-[11px] text-gray-600">هامش الربح من الإيرادات</div>
+            <div className="text-xl font-black text-gray-800">{margin == null ? "—" : `${margin}%`}</div>
+          </div>
+        </div>
+      </div>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-gray-500 text-xs border-b">
+            <th className="p-2 text-right">البند</th>
+            <th className="p-2 text-left">المبلغ (دج)</th>
+            {multiMonth && <th className="p-2 text-left">متوسط شهري</th>}
+            <th className="p-2 text-left">% من الإيرادات</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((l) => (
+            <tr key={l.label} className={`border-t ${l.sub ? "text-gray-500 text-xs" : ""} ${l.bold ? "font-bold" : ""}`}>
+              <td className={`p-2 ${l.sub ? "pr-6" : ""}`}>{l.sub ? "↳ " : ""}{l.label}</td>
+              <td className="p-2 text-left tabular-nums">{cell(l.value)}</td>
+              {multiMonth && <td className="p-2 text-left tabular-nums">{cell(l.value / n)}</td>}
+              <td className="p-2 text-left tabular-nums">{pf.platformRevenue > 0 ? `${Math.round((Math.abs(l.value) / pf.platformRevenue) * 1000) / 10}%` : "—"}</td>
+            </tr>
+          ))}
+          <tr className={`border-t-2 font-black ${net >= 0 ? "text-green-700 bg-green-50" : "text-red-600 bg-red-50"}`}>
+            <td className="p-2">= صافي {net >= 0 ? "الربح" : "الخسارة"}</td>
+            <td className="p-2 text-left tabular-nums">{cell(net)}</td>
+            {multiMonth && <td className="p-2 text-left tabular-nums">{cell(net / n)}</td>}
+            <td className="p-2 text-left tabular-nums">{margin == null ? "—" : `${margin}%`}</td>
+          </tr>
+        </tbody>
+      </table>
+      {missingTxt && <p className="mt-2 text-xs font-bold text-amber-700">⚠️ {missingTxt} — صافي الربح الحقيقي أقل من المعروض.</p>}
+    </div>
+  );
+}
 
 function QTable({ title, titleAr, rows }: { title: string; titleAr: string; rows: Row[] }) {
   return (
