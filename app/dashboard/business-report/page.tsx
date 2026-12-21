@@ -1,0 +1,498 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Printer, RefreshCw, Save } from "lucide-react";
+import { dashPost } from "@/lib/dashApi";
+
+/** تقرير «بيانات المشروع» — Business information (EN/AR). كل الأرقام من web_backend /dash/businessReport */
+
+type MonthInputs = { salaries: number; servers: number; marketing: number; other: number };
+type Inputs = {
+  launchDate?: string | null;
+  capitalAmount?: number;
+  capitalCurrency?: string;
+  commissionNote?: string;
+  population?: Record<string, number>;
+  months?: Record<string, MonthInputs>;
+};
+type MonthRow = {
+  month: string; partial: boolean; inPeriod: boolean; orders: number; buyers: number; foodSales: number; platformRevenue: number;
+  appCosts: number; otherPayouts: number; marketing: number; opex: number; opexEntered: boolean; netProfit: number;
+};
+type PeriodKey = "30d" | "1m" | "3m" | "6m" | "12m" | "60m" | "all";
+const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
+  { key: "30d", label: "آخر 30 يوماً" },
+  { key: "1m", label: "آخر شهر" },
+  { key: "3m", label: "3 أشهر" },
+  { key: "6m", label: "6 أشهر" },
+  { key: "12m", label: "سنة" },
+  { key: "60m", label: "5 سنوات" },
+  { key: "all", label: "منذ الإطلاق" },
+];
+type Profit = {
+  months: string[]; platformRevenue: number; appCosts: number; otherPayouts: number; opex: MonthInputs; opexTotal: number;
+  opexMonthlyAvg: number; marketingMonthlyAvg: number; netProfit: number; netProfitMonthlyAvg: number; missingOpexMonths: string[];
+};
+type Report = {
+  generatedAt: string;
+  period: { key: PeriodKey; from: string; to: string; days: number; months: string[]; monthsExact: boolean };
+  currentMonth: string;
+  inputs: Inputs;
+  operations: {
+    launch: { month: string | null; computed: string | null; firstOrderAt: string | null; manual: boolean };
+    avgOrdersPerDay: number;
+    orders: number;
+    bestDay: { date: string; count: number } | null;
+    uniqueBuyers: { period: number; monthlyAvg: number | null };
+    repeatRate: { buyers: number; repeatBuyers: number; pct: number };
+    retention30: { cohort: number; returned: number; pct: number };
+    activeStores: number;
+    activeDrivers: number;
+    regions: {
+      ville: string; orders: number; stores: number; buyers: number;
+      foodSales: number; platformRevenue: number; population: number | null;
+    }[];
+  };
+  financial: {
+    avgFoodBasket: number;
+    foodSales: number;
+    commission: {
+      effectivePct: number; avgPerOrder: number; serviceFeeAvg: number; platformDeliveryFeeAvg: number;
+      rates: { ratePct: number | null; orders: number; stores: number; effectivePct: number }[];
+      note: string;
+    };
+    avgCustomerDelivery: number;
+    freeDeliveryPct: number;
+    driverPay: { avgNet: number; avgGross: number };
+    profit: Profit;
+    capital: { amount: number | null; currency: string };
+  };
+  monthly: MonthRow[];
+};
+
+const da = (n: number) => `${Math.round(n).toLocaleString("fr-DZ")} DA`;
+const int = (n: number) => Math.round(n).toLocaleString("fr-DZ");
+const day = (iso: string) => new Date(iso).toLocaleDateString("fr-DZ", { timeZone: "Africa/Algiers" });
+const MONTHS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const MONTHS_AR = ["جانفي", "فيفري", "مارس", "أفريل", "ماي", "جوان", "جويلية", "أوت", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+const monthLabel = (k: string | null) => {
+  if (!k) return "—";
+  const [y, m] = k.split("-").map(Number);
+  return `${MONTHS_FR[m - 1]} ${y} / ${MONTHS_AR[m - 1]} ${y}`;
+};
+const EMPTY_MONTH: MonthInputs = { salaries: 0, servers: 0, marketing: 0, other: 0 };
+
+export default function BusinessReportPage() {
+  const [rep, setRep] = useState<Report | null>(null);
+  const [err, setErr] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [inp, setInp] = useState<Inputs>({});
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState("");
+  const [period, setPeriod] = useState<PeriodKey>("30d");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr("");
+    const res = await dashPost<Report>("/dash/businessReport", { period });
+    setLoading(false);
+    if (!res?.status || !res.result) return setErr("فشل جلب التقرير (تأكد أن web_backend محدَّث وأنك سوبر أدمين)");
+    setRep(res.result);
+    setInp(res.result.inputs ?? {});
+  }, [period]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const save = async () => {
+    setSaving(true);
+    setSaved("");
+    const res = await dashPost<Inputs>("/dash/businessReportInputs", inp);
+    setSaving(false);
+    if (!res?.status) return setSaved("فشل الحفظ");
+    setSaved("تم الحفظ — جارٍ إعادة الحساب");
+    await load();
+    setSaved("تم الحفظ");
+  };
+
+  const setMonth = (k: string, patch: Partial<MonthInputs>) =>
+    setInp((p) => ({ ...p, months: { ...(p.months ?? {}), [k]: { ...EMPTY_MONTH, ...(p.months?.[k] ?? {}), ...patch } } }));
+
+  if (!rep) {
+    return (
+      <div dir="rtl" className="p-6">
+        {err ? <p className="text-red-600 font-bold">{err}</p> : <p className="text-gray-500">جارٍ الحساب...</p>}
+      </div>
+    );
+  }
+
+  const o = rep.operations;
+  const f = rep.financial;
+  const pf = f.profit;
+  const P = rep.period;
+  const w = `${day(P.from)} → ${day(new Date(new Date(P.to).getTime() - 1).toISOString())}`;
+  const pLabel = PERIOD_OPTIONS.find((x) => x.key === P.key)?.label ?? P.key;
+  const multiMonth = pf.months.length > 1;
+  const monthsTxt = multiMonth ? `${pf.months[0]} → ${pf.months[pf.months.length - 1]} (${pf.months.length} شهراً)` : pf.months[0] ?? "—";
+  const missingOpex = pf.missingOpexMonths.length > 0;
+  const missingTxt = missingOpex
+    ? `مصاريف غير مُدخلة لـ ${pf.missingOpexMonths.length} من ${pf.months.length} شهر`
+    : "";
+
+  const opsRows: Row[] = [
+    {
+      n: 1, en: "Launch date (month and year)", ar: "تاريخ الإطلاق (الشهر والسنة)",
+      value: monthLabel(o.launch.month),
+      hint: o.launch.manual
+        ? `أُدخل يدوياً · أول طلب مكتمل: ${o.launch.firstOrderAt ? day(o.launch.firstOrderAt) : "—"}`
+        : `أول طلب طعام مكتمل: ${o.launch.firstOrderAt ? day(o.launch.firstOrderAt) : "—"}`,
+    },
+    {
+      n: 2, en: "Average completed orders per day", ar: "متوسط عدد الطلبات المكتملة يومياً",
+      value: `${o.avgOrdersPerDay.toLocaleString("fr-DZ")}`,
+      hint: `${int(o.orders)} طلب ÷ ${int(P.days)} يوماً (${w})`,
+    },
+    {
+      n: 3, en: "Highest completed orders in one day (date and count)", ar: "أعلى عدد طلبات مكتملة في يوم واحد (التاريخ والعدد)",
+      value: o.bestDay ? `${o.bestDay.count} — ${o.bestDay.date}` : "—",
+      hint: "داخل الفترة، حسب يوم التسليم بتوقيت الجزائر",
+    },
+    {
+      n: 4, en: "Unique purchasing customers", ar: "عدد العملاء الفريدين الذين أتمّوا طلباً",
+      value: o.uniqueBuyers.monthlyAvg != null && multiMonth ? `${int(o.uniqueBuyers.monthlyAvg)} / شهر` : int(o.uniqueBuyers.period),
+      hint:
+        o.uniqueBuyers.monthlyAvg != null && multiMonth
+          ? `متوسط العملاء الفريدين في كل شهر · مجموع العملاء المختلفين في كامل الفترة: ${int(o.uniqueBuyers.period)}`
+          : `عملاء مختلفون أتمّوا طلباً في الفترة (${w})`,
+    },
+    {
+      n: 5, en: "Repeat order rate / 30-day retention", ar: "نسبة تكرار الطلب / عودة العملاء خلال 30 يوماً",
+      value: `${o.repeatRate.pct}% / ${o.retention30.pct}%`,
+      hint: `تكرار: ${int(o.repeatRate.repeatBuyers)} من ${int(o.repeatRate.buyers)} عميل طلبوا مرتين أو أكثر في الفترة · عودة: ${int(o.retention30.returned)} من ${int(o.retention30.cohort)} عميل طلبوا مجدداً في آخر 30 يوماً من الفترة`,
+    },
+    {
+      n: 6, en: "Active restaurant partners (≥1 completed order)", ar: "عدد المطاعم الشريكة النشطة",
+      value: int(o.activeStores), hint: "محلات بطلب طعام مكتمل واحد على الأقل في الفترة",
+    },
+    {
+      n: 7, en: "Active delivery drivers (≥1 delivery)", ar: "عدد عمال التوصيل النشطين",
+      value: int(o.activeDrivers), hint: "توصيل مكتمل واحد على الأقل في الفترة (طعام، طرود، «اطلب سائق»)",
+    },
+    {
+      n: 8, en: "Current coverage areas and estimated population served", ar: "مناطق التغطية الحالية والتعداد السكاني التقديري",
+      value: `${o.regions.length} ${o.regions.length === 1 ? "مدينة" : "مدن"}`,
+      hint: o.regions
+        .map((r) => `${r.ville}${r.population ? ` (${int(r.population)} نسمة)` : " (التعداد غير مُدخل)"}`)
+        .join(" · "),
+    },
+  ];
+
+  const finRows: Row[] = [
+    {
+      n: 9, en: "Average food basket value (DA, excluding delivery fee)", ar: "متوسط قيمة الطعام في الطلب (دج، دون رسوم التوصيل)",
+      value: da(f.avgFoodBasket), hint: `سعر الطعام قبل تخفيضات البرومو · مبيعات الطعام في الفترة: ${da(f.foodSales)}`,
+    },
+    {
+      n: 10, en: "Restaurant commission (%) or pricing structure", ar: "نسبة عمولة المطاعم (%) أو طريقة احتسابها",
+      value: `${f.commission.effectivePct}%`,
+      hint:
+        `النسبة الفعلية = مجموع العمولات ÷ مبيعات الطعام · ` +
+        f.commission.rates.map((r) => `${r.ratePct == null ? "؟" : r.ratePct + "%"}: ${int(r.stores)} محل، ${int(r.orders)} طلب`).join(" · ") +
+        ` · + رسوم خدمة على الزبون ${da(f.commission.serviceFeeAvg)}/طلب + ${da(f.commission.platformDeliveryFeeAvg)}/طلب من أجرة التوصيل` +
+        (f.commission.note ? ` · ${f.commission.note}` : ""),
+    },
+    {
+      n: 11, en: "Average delivery fee paid by customer (DA)", ar: "متوسط رسوم التوصيل التي يدفعها العميل (دج)",
+      value: da(f.avgCustomerDelivery), hint: `بعد التوصيل المجاني والبرومو · ${f.freeDeliveryPct}% من الطلبات بتوصيل مجاني`,
+    },
+    {
+      n: 12, en: "Average driver payment per completed order (DA)", ar: "متوسط المبلغ المدفوع لعامل التوصيل لكل طلب مكتمل (دج)",
+      value: da(f.driverPay.avgNet), hint: `سعر التوصيل ${da(f.driverPay.avgGross)} − حصة المنصة + البونص المدفوع`,
+    },
+    {
+      n: 13, en: "Total monthly operating expenses (DA, incl. salaries and marketing)", ar: "إجمالي المصاريف التشغيلية الشهرية",
+      value: pf.opexTotal === 0 && missingOpex ? "غير مُدخل" : multiMonth ? `${da(pf.opexMonthlyAvg)} / شهر` : da(pf.opexTotal),
+      hint:
+        `${monthsTxt}${multiMonth ? ` · المجموع ${da(pf.opexTotal)}` : ""}: أجور ${da(pf.opex.salaries)} · سيرفرات ${da(pf.opex.servers)} · تسويق ${da(pf.opex.marketing)} · أخرى ${da(pf.opex.other)}` +
+        (missingOpex ? ` · ⚠️ ${missingTxt}` : ""),
+      warn: missingOpex,
+    },
+    {
+      n: 14, en: "Total capital invested to date (amount and currency)", ar: "إجمالي رأس المال المستثمر حتى الآن",
+      value: f.capital.amount ? `${int(f.capital.amount)} ${f.capital.currency}` : "غير مُدخل",
+      hint: "يُدخل يدوياً أسفل الصفحة", warn: !f.capital.amount,
+    },
+    {
+      n: 15, en: "Monthly net profit or loss (DA)", ar: "صافي الربح أو الخسارة الشهرية",
+      value: multiMonth ? `${da(pf.netProfitMonthlyAvg)} / شهر` : da(pf.netProfit),
+      hint:
+        `${monthsTxt}: إيرادات ${da(pf.platformRevenue)} − تمويل الطلبات ${da(pf.appCosts)} − مكافآت وعمولات ${da(pf.otherPayouts)} − مصاريف ${da(pf.opexTotal)} = ${da(pf.netProfit)}` +
+        (missingOpex ? ` · ⚠️ ${missingTxt}، الربح أعلى من الحقيقي` : ""),
+      tone: pf.netProfit >= 0 ? "pos" : "neg", warn: missingOpex,
+    },
+    {
+      n: 16, en: "Monthly marketing spend (DA)", ar: "الإنفاق الشهري على التسويق (دج)",
+      value: pf.opex.marketing === 0 && missingOpex ? "غير مُدخل" : multiMonth ? `${da(pf.marketingMonthlyAvg)} / شهر` : da(pf.opex.marketing),
+      hint: `${monthsTxt}${multiMonth ? ` · المجموع ${da(pf.opex.marketing)}` : ""}`, warn: missingOpex,
+    },
+  ];
+
+  const cities = Array.from(new Set([...o.regions.map((r) => r.ville), ...Object.keys(inp.population ?? {})]));
+
+  return (
+    <div className="p-4 md:p-6 space-y-6 bg-gray-50 min-h-screen">
+      <style>{`
+        @media print {
+          @page { size: A4; margin: 10mm; }
+          body * { visibility: hidden !important; }
+          #biz-print, #biz-print * { visibility: visible !important; }
+          #biz-print { position: absolute; inset: 0; width: 100%; font-size: 10px; }
+          #biz-print table { break-inside: auto; } #biz-print tr { break-inside: avoid; }
+          .no-print { display: none !important; }
+          * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+      `}</style>
+
+      <div dir="rtl" className="flex flex-wrap items-center justify-between gap-3 no-print">
+        <h1 className="text-2xl font-black text-gray-900">بيانات المشروع — Business information</h1>
+        <div className="flex gap-2">
+          <button onClick={load} disabled={loading} className="flex items-center gap-2 px-4 py-2 rounded-xl border bg-white text-sm font-bold text-gray-700 hover:bg-gray-100 disabled:opacity-50">
+            <RefreshCw size={16} className={loading ? "animate-spin" : ""} /> إعادة الحساب
+          </button>
+          <button onClick={() => window.print()} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#e91818] text-white text-sm font-bold hover:bg-red-700">
+            <Printer size={16} /> PDF
+          </button>
+        </div>
+      </div>
+      <div dir="rtl" className="flex flex-wrap items-center gap-2 no-print">
+        <span className="text-xs font-bold text-gray-600">الفترة:</span>
+        {PERIOD_OPTIONS.map((p) => (
+          <button
+            key={p.key}
+            onClick={() => setPeriod(p.key)}
+            disabled={loading}
+            className={`px-3 py-1.5 rounded-full text-sm font-bold border disabled:opacity-50 ${
+              period === p.key ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-700 hover:bg-gray-100"
+            }`}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      {err && <p dir="rtl" className="text-sm font-bold text-red-600 no-print">{err}</p>}
+
+      <div id="biz-print" className="space-y-5">
+        <div className="rounded-xl bg-white border px-4 py-2 text-sm" dir="rtl">
+          <b>الفترة: {pLabel}</b> — {w} ({int(P.days)} يوماً)
+          {P.key !== "30d" && P.key !== "all" && " · أشهر كاملة"}
+          {P.key === "30d" && ` · المصاريف والربح: آخر شهر كامل (${pf.months[0]})`}
+          {P.key === "all" && " · يشمل الشهر الجاري"}
+          <div className="text-[11px] text-gray-500">
+            حُسب في {new Date(rep.generatedAt).toLocaleString("fr-DZ", { timeZone: "Africa/Algiers" })} بتوقيت الجزائر · طلبات الطعام المكتملة فقط، دون المرتجعة
+          </div>
+        </div>
+
+        <QTable title="Operations" titleAr="العمليات" rows={opsRows} />
+
+        {o.regions.length > 0 && (
+          <div className="bg-white rounded-2xl border p-4" dir="rtl">
+            <h3 className="font-black text-gray-800 mb-2 text-sm">8 · تفصيل مناطق التغطية ({pLabel})</h3>
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-gray-500 border-b">
+                  {["الولاية", "طلبات", "% من الطلبات", "محلات نشطة", "عملاء", "مبيعات الطعام", "إيرادات المنصة", "التعداد التقديري"].map((h) => (
+                    <th key={h} className="p-2 text-right whitespace-nowrap">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {o.regions.map((r) => (
+                  <tr key={r.ville} className="border-t">
+                    <td className="p-2 font-bold">{r.ville}</td>
+                    <td className="p-2">{int(r.orders)}</td>
+                    <td className="p-2">{o.orders ? ((r.orders * 100) / o.orders).toFixed(1) : 0}%</td>
+                    <td className="p-2">{int(r.stores)}</td>
+                    <td className="p-2">{int(r.buyers)}</td>
+                    <td className="p-2">{da(r.foodSales)}</td>
+                    <td className="p-2">{da(r.platformRevenue)}</td>
+                    <td className="p-2">{r.population ? int(r.population) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <QTable title="Financial information" titleAr="البيانات المالية" rows={finRows} />
+
+        <div className="bg-white rounded-2xl border p-4 overflow-x-auto">
+          <h2 className="font-black text-gray-800 mb-3 flex justify-between">
+            <span>Monthly figures since launch</span><span dir="rtl">البيانات الشهرية منذ الإطلاق</span>
+          </h2>
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-gray-600 border-b align-bottom">
+                {[
+                  ["Month", "الشهر"], ["Completed orders", "الطلبات المكتملة"], ["Unique buyers", "العملاء الفريدون"],
+                  ["Food sales (DA)", "مبيعات الطعام (دج)"], ["Platform revenue (DA)", "إيرادات المنصة (دج)"],
+                  ["Marketing (DA)", "التسويق (دج)"], ["Net profit (DA)", "صافي الربح (دج)"],
+                ].map(([en, ar]) => (
+                  <th key={en} className="p-2 text-left whitespace-nowrap">{en}<div className="font-normal text-gray-400" dir="rtl">{ar}</div></th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rep.monthly.map((m) => (
+                <tr key={m.month} className={`border-t ${m.inPeriod && P.key !== "all" ? "bg-amber-50" : ""}`}>
+                  <td className="p-2 font-bold whitespace-nowrap">{m.month}{m.partial && <span className="text-amber-600 font-normal"> (جارٍ)</span>}</td>
+                  <td className="p-2">{int(m.orders)}</td>
+                  <td className="p-2">{int(m.buyers)}</td>
+                  <td className="p-2">{int(m.foodSales)}</td>
+                  <td className="p-2">{int(m.platformRevenue)}</td>
+                  <td className="p-2">{m.opexEntered ? int(m.marketing) : <span className="text-amber-600">—</span>}</td>
+                  <td className={`p-2 font-bold ${m.netProfit < 0 ? "text-red-600" : "text-green-700"}`} title={`إيرادات ${int(m.platformRevenue)} − تمويل الطلبات ${int(m.appCosts)} − مكافآت ${int(m.otherPayouts)} − مصاريف ${int(m.opex)}`}>
+                    {int(m.netProfit)}{!m.opexEntered && <span className="text-amber-600 font-normal">*</span>}
+                  </td>
+                </tr>
+              ))}
+              {(P.key === "all" ? [["Total / المجموع (منذ الإطلاق)", rep.monthly]] : [
+                [`Period / مجموع الفترة (${pf.months.length} ${pf.months.length === 1 ? "شهر" : "أشهر"})`, rep.monthly.filter((m) => m.inPeriod)],
+                ["Total / المجموع (منذ الإطلاق)", rep.monthly],
+              ] as [string, MonthRow[]][]).map(([label, rows]) => (
+                <tr key={label as string} className="border-t-2 font-black bg-gray-50">
+                  <td className="p-2 whitespace-nowrap">{label as string}</td>
+                  <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.orders, 0))}</td>
+                  <td className="p-2 text-gray-400">—</td>
+                  <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.foodSales, 0))}</td>
+                  <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.platformRevenue, 0))}</td>
+                  <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.marketing, 0))}</td>
+                  <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.netProfit, 0))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-[11px] text-gray-500" dir="rtl">
+            إيرادات المنصة = العمولة + رسوم الخدمة + حصة المنصة من التوصيل (ما يُخصم من رصيد السائق). صافي الربح = الإيرادات − ما موّلته المنصة في الطلبات
+            (برومو، توصيل مجاني، تخفيضات، كاش باك، بونص السائقين) − مكافآت الدعوة/الولاء/التحديات والتعويضات وعمولات المؤثرين − المصاريف المُدخلة.
+            العملاء الفريدون لا يُجمعون بين الأشهر. * = مصاريف الشهر غير مُدخلة.
+          </p>
+        </div>
+      </div>
+
+      {/* ===== المدخلات اليدوية ===== */}
+      <div dir="rtl" className="bg-white rounded-2xl border p-4 space-y-4 no-print">
+        <div className="flex items-center justify-between">
+          <h2 className="font-black text-gray-800">الأرقام غير الموجودة في قاعدة البيانات (تُدخل يدوياً)</h2>
+          <div className="flex items-center gap-3">
+            {saved && <span className="text-xs font-bold text-green-700">{saved}</span>}
+            <button onClick={save} disabled={saving} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 text-white text-sm font-bold disabled:opacity-50">
+              <Save size={16} /> {saving ? "جارٍ الحفظ..." : "حفظ وإعادة الحساب"}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-4">
+          <label className="block">
+            <span className="text-xs font-bold text-gray-600">تاريخ الإطلاق (اتركه فارغاً = أول طلب: {o.launch.computed ?? "—"})</span>
+            <input type="month" value={inp.launchDate ?? ""} onChange={(e) => setInp({ ...inp, launchDate: e.target.value || null })} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" />
+          </label>
+          <NumField label="رأس المال المستثمر حتى الآن" value={inp.capitalAmount ?? 0} onChange={(v) => setInp({ ...inp, capitalAmount: v })} />
+          <label className="block">
+            <span className="text-xs font-bold text-gray-600">العملة</span>
+            <input value={inp.capitalCurrency ?? "DZD"} onChange={(e) => setInp({ ...inp, capitalCurrency: e.target.value })} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" />
+          </label>
+          <label className="block">
+            <span className="text-xs font-bold text-gray-600">ملاحظة على طريقة العمولة (اختياري)</span>
+            <input value={inp.commissionNote ?? ""} onChange={(e) => setInp({ ...inp, commissionNote: e.target.value })} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" />
+          </label>
+        </div>
+
+        <div>
+          <h3 className="text-sm font-black text-gray-700 mb-2">التعداد السكاني التقديري لكل مدينة</h3>
+          <div className="grid gap-3 md:grid-cols-4">
+            {cities.map((c) => (
+              <NumField key={c} label={c} value={inp.population?.[c] ?? 0}
+                onChange={(v) => setInp({ ...inp, population: { ...(inp.population ?? {}), [c]: v } })} />
+            ))}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <h3 className="text-sm font-black text-gray-700 mb-2">المصاريف الشهرية (دج)</h3>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-gray-500 text-xs">
+                {["الشهر", "الأجور", "السيرفرات", "التسويق", "أخرى", "المجموع"].map((h) => <th key={h} className="p-2 text-right">{h}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {rep.monthly.map(({ month: k }) => {
+                const m = { ...EMPTY_MONTH, ...(inp.months?.[k] ?? {}) };
+                return (
+                  <tr key={k} className="border-t">
+                    <td className="p-2 font-bold whitespace-nowrap">{k}</td>
+                    {(["salaries", "servers", "marketing", "other"] as const).map((f) => (
+                      <td key={f} className="p-1">
+                        <input type="number" min={0} value={m[f] || ""} placeholder="0"
+                          onChange={(e) => setMonth(k, { [f]: Math.max(0, Number(e.target.value) || 0) })}
+                          className="w-full border rounded-lg px-2 py-1" />
+                      </td>
+                    ))}
+                    <td className="p-2 text-gray-600">{int(m.salaries + m.servers + m.marketing + m.other)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type Row = { n: number; en: string; ar: string; value: string; hint?: string; tone?: "pos" | "neg"; warn?: boolean };
+
+function QTable({ title, titleAr, rows }: { title: string; titleAr: string; rows: Row[] }) {
+  return (
+    <div className="bg-white rounded-2xl border overflow-hidden">
+      <div className="flex justify-between px-4 py-3 bg-gray-900 text-white font-black">
+        <span>{title}</span><span dir="rtl">{titleAr}</span>
+      </div>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-xs text-gray-500 border-b bg-gray-50">
+            <th className="p-2 text-left w-[34%]">English</th>
+            <th className="p-2 text-right w-[30%]" dir="rtl">العربية</th>
+            <th className="p-2 text-left">Response / الإجابة</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.n} className="border-t align-top">
+              <td className="p-2 text-gray-800">{r.n}. {r.en}</td>
+              <td className="p-2 text-gray-800" dir="rtl">{r.ar}</td>
+              <td className="p-2">
+                <div className={`font-black text-base ${r.tone === "neg" ? "text-red-600" : r.tone === "pos" ? "text-green-700" : r.warn ? "text-amber-600" : "text-gray-900"}`}>
+                  {r.value}
+                </div>
+                {r.hint && <div className="text-[11px] text-gray-500 mt-0.5" dir="rtl">{r.hint}</div>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function NumField({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <label className="block">
+      <span className="text-xs font-bold text-gray-600">{label}</span>
+      <input type="number" min={0} value={value || ""} placeholder="0"
+        onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
+        className="mt-1 w-full border rounded-lg px-3 py-2 text-sm outline-none focus:border-[#e91818]" />
+    </label>
+  );
+}

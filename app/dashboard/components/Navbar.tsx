@@ -329,6 +329,12 @@ export default function AppBar() {
       roles: ["super_admin"],
     },
     {
+      href: "/dashboard/business-report",
+      label: t("nav.businessReport"),
+      icon: <TrendingUp size={20} />,
+      roles: ["super_admin"],
+    },
+    {
       href: "/dashboard/store-deliveries",
       label: t("nav.storeDeliveries"),
       icon: <Package size={20} />,
