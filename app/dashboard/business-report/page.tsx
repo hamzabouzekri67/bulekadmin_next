@@ -33,7 +33,7 @@ const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
 ];
 type Profit = {
   months: string[]; platformRevenue: number;
-  marketing: { orders: number; rewards: number; manual: number; total: number };
+  marketing: { orders: number; rewards: number; drivers: number; compensation: number; manual: number; total: number };
   driverIncentives: number; compensation: number;
   opex: MonthInputs; opexTotal: number; operatingTotal: number; operatingMonthlyAvg: number;
   opexMonthlyAvg: number; marketingMonthlyAvg: number; netProfit: number; netProfitMonthlyAvg: number; missingOpexMonths: string[];
@@ -220,7 +220,7 @@ export default function BusinessReportPage() {
       value: multiMonth ? `${da(pf.operatingMonthlyAvg)} / شهر` : da(pf.operatingTotal),
       hint:
         `${monthsTxt}${multiMonth ? ` · المجموع ${da(pf.operatingTotal)}` : ""}: أجور ${da(pf.opex.salaries)} · سيرفرات ${da(pf.opex.servers)} · أخرى ${da(pf.opex.other)}` +
-        ` · تسويق ${da(pf.marketing.total)} · حوافز السائقين ${da(pf.driverIncentives)} · تعويضات ${da(pf.compensation)}` +
+        ` · تسويق ودعم المنصة ${da(pf.marketing.total)}` +
         (missingOpex ? ` · ⚠️ ${missingTxt}` : ""),
       warn: missingOpex,
     },
@@ -233,7 +233,7 @@ export default function BusinessReportPage() {
       n: 15, en: "Monthly net profit or loss (DA)", ar: "صافي الربح أو الخسارة الشهرية",
       value: multiMonth ? `${da(pf.netProfitMonthlyAvg)} / شهر` : da(pf.netProfit),
       hint:
-        `${monthsTxt}: إيرادات ${da(pf.platformRevenue)} − تسويق ${da(pf.marketing.total)} − حوافز السائقين ${da(pf.driverIncentives)} − تعويضات ${da(pf.compensation)} − أجور وسيرفرات وأخرى ${da(pf.opexTotal - pf.opex.marketing)} = ${da(pf.netProfit)}` +
+        `${monthsTxt}: إيرادات ${da(pf.platformRevenue)} − تسويق ودعم المنصة ${da(pf.marketing.total)} − أجور وسيرفرات وأخرى ${da(pf.opexTotal - pf.opex.marketing)} = ${da(pf.netProfit)}` +
         (missingOpex ? ` · ⚠️ ${missingTxt}، الربح أعلى من الحقيقي` : ""),
       tone: pf.netProfit >= 0 ? "pos" : "neg", warn: missingOpex,
     },
@@ -242,7 +242,8 @@ export default function BusinessReportPage() {
       value: multiMonth ? `${da(pf.marketingMonthlyAvg)} / شهر` : da(pf.marketing.total),
       hint:
         `${monthsTxt}${multiMonth ? ` · المجموع ${da(pf.marketing.total)}` : ""}: تمويل الطلبات من المنصة (برومو، توصيل مجاني، عروض، كاش باك — دون تخفيض المحل) ${da(pf.marketing.orders)}` +
-        ` · مكافآت الدعوة والولاء وعمولات المؤثرين ${da(pf.marketing.rewards)} · تسويق مُدخل (إعلانات...) ${da(pf.marketing.manual)}`,
+        ` · حوافز السائقين (بونص، Boost، تحديات) ${da(pf.marketing.drivers)} · مكافآت الدعوة والولاء وعمولات المؤثرين ${da(pf.marketing.rewards)}` +
+        ` · تعويضات الزبائن ${da(pf.marketing.compensation)} · تسويق مُدخل (إعلانات...) ${da(pf.marketing.manual)}`,
     },
   ];
 
@@ -358,10 +359,10 @@ export default function BusinessReportPage() {
                   <td className="p-2">{int(m.buyers)}</td>
                   <td className="p-2">{int(m.foodSales)}</td>
                   <td className="p-2">{int(m.platformRevenue)}</td>
-                  <td className="p-2" title={`تمويل الطلبات ${int(m.marketingOrders)} + مكافآت وعمولات ${int(m.marketingRewards)} + مُدخل ${int(m.marketingManual)}`}>
+                  <td className="p-2" title={`تمويل الطلبات ${int(m.marketingOrders)} + حوافز السائقين ${int(m.driverIncentives)} + مكافآت وعمولات ${int(m.marketingRewards)} + تعويضات ${int(m.compensation)} + مُدخل ${int(m.marketingManual)}`}>
                     {int(m.marketing)}
                   </td>
-                  <td className={`p-2 font-bold ${m.netProfit < 0 ? "text-red-600" : "text-green-700"}`} title={`إيرادات ${int(m.platformRevenue)} − تسويق ${int(m.marketing)} − حوافز السائقين ${int(m.driverIncentives)} − تعويضات ${int(m.compensation)} − مصاريف أخرى ${int(m.operatingOpex)}`}>
+                  <td className={`p-2 font-bold ${m.netProfit < 0 ? "text-red-600" : "text-green-700"}`} title={`إيرادات ${int(m.platformRevenue)} − تسويق ودعم ${int(m.marketing)} − مصاريف أخرى ${int(m.operatingOpex)}`}>
                     {int(m.netProfit)}{!m.opexEntered && <span className="text-amber-600 font-normal">*</span>}
                   </td>
                 </tr>
@@ -384,8 +385,8 @@ export default function BusinessReportPage() {
           </table>
           <p className="mt-2 text-[11px] text-gray-500" dir="rtl">
             إيرادات المنصة = العمولة + رسوم الخدمة + حصة المنصة من التوصيل (ما يُخصم من رصيد السائق).
-            التسويق = ما دفعته المنصة في الطلبات (برومو، توصيل مجاني، عروض، طوابع، كاش باك؛ تخفيض المحل غير محسوب) + مكافآت الدعوة والولاء + عمولات المؤثرين + التسويق المُدخل.
-            صافي الربح = الإيرادات − التسويق − حوافز السائقين (بونص، Boost، تحديات) − التعويضات − الأجور والسيرفرات والمصاريف الأخرى.
+            التسويق = كل دعم تدفعه المنصة من جيبها: تمويل الطلبات (برومو، توصيل مجاني، عروض، طوابع، كاش باك؛ تخفيض المحل غير محسوب) + حوافز السائقين (بونص، Boost، تحديات) + مكافآت الدعوة والولاء + عمولات المؤثرين + تعويضات الزبائن + التسويق المُدخل.
+            صافي الربح = الإيرادات − التسويق − الأجور والسيرفرات والمصاريف الأخرى.
             العملاء الفريدون لا يُجمعون بين الأشهر. * = مصاريف الشهر غير مُدخلة.
           </p>
         </div>
