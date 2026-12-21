@@ -20,6 +20,7 @@ type MonthRow = {
   marketingOrders: number; marketingRewards: number; marketingManual: number; marketing: number;
   driverIncentives: number; compensation: number; operatingOpex: number;
   opex: number; opexEntered: boolean; netProfit: number;
+  driverSupportByVille: Record<string, { boost: number; bonus: number; rewards: number; total: number }>;
 };
 type PeriodKey = "30d" | "1m" | "3m" | "6m" | "12m" | "60m" | "all";
 const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
@@ -340,6 +341,8 @@ export default function BusinessReportPage() {
 
         {o.regions.length > 0 && <DriverSupportByRegion regions={o.regions} pLabel={pLabel} />}
 
+        <DriverSupportMonthly monthly={rep.monthly} periodKey={P.key} />
+
         <div className="bg-white rounded-2xl border p-4 overflow-x-auto">
           <h2 className="font-black text-gray-800 mb-3 flex justify-between">
             <span>Monthly figures since launch</span><span dir="rtl">البيانات الشهرية منذ الإطلاق</span>
@@ -469,6 +472,85 @@ export default function BusinessReportPage() {
 }
 
 type Row = { n: number; en: string; ar: string; value: string; hint?: string; tone?: "pos" | "neg"; warn?: boolean };
+
+/** دعم السائقين لكل شهر × ولاية (منذ الإطلاق، أشهر الفترة مظللة) */
+function DriverSupportMonthly({ monthly, periodKey }: { monthly: MonthRow[]; periodKey: PeriodKey }) {
+  const totals = new Map<string, number>();
+  for (const m of monthly) for (const [v, c] of Object.entries(m.driverSupportByVille ?? {})) totals.set(v, (totals.get(v) ?? 0) + c.total);
+  const villes = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(([v]) => v);
+  if (!villes.length) return null;
+  const rowTotal = (m: MonthRow) => villes.reduce((s, v) => s + (m.driverSupportByVille?.[v]?.total ?? 0), 0);
+  const sumRows = (rows: MonthRow[]) => {
+    const per: Record<string, { boost: number; bonus: number; rewards: number; total: number }> = {};
+    for (const m of rows)
+      for (const v of villes) {
+        const c = m.driverSupportByVille?.[v];
+        if (!c) continue;
+        const t = (per[v] ??= { boost: 0, bonus: 0, rewards: 0, total: 0 });
+        t.boost += c.boost; t.bonus += c.bonus; t.rewards += c.rewards; t.total += c.total;
+      }
+    return per;
+  };
+  const tip = (v: string, c?: { boost: number; bonus: number; rewards: number; total: number }) =>
+    c ? `${v}: Boost ${int(c.boost)} + بونص ${int(c.bonus)} + تحديات ${int(c.rewards)} = ${int(c.total)} دج` : `${v}: 0`;
+  const footer: [string, MonthRow[]][] =
+    periodKey === "all"
+      ? [["المجموع (منذ الإطلاق)", monthly]]
+      : [["مجموع الفترة", monthly.filter((m) => m.inPeriod)], ["المجموع (منذ الإطلاق)", monthly]];
+  return (
+    <div className="bg-white rounded-2xl border p-4 overflow-x-auto" dir="rtl">
+      <h3 className="font-black text-gray-800 mb-2 text-sm">دعم السائقين لكل شهر حسب الولاية (دج)</h3>
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="text-gray-500 border-b">
+            <th className="p-2 text-right whitespace-nowrap">الشهر</th>
+            {villes.map((v) => <th key={v} className="p-2 text-right whitespace-nowrap">{v}</th>)}
+            <th className="p-2 text-right whitespace-nowrap">المجموع</th>
+          </tr>
+        </thead>
+        <tbody>
+          {monthly.map((m) => {
+            const t = rowTotal(m);
+            return (
+              <tr key={m.month} className={`border-t ${m.inPeriod && periodKey !== "all" ? "bg-amber-50" : ""}`}>
+                <td className="p-2 font-bold whitespace-nowrap">{m.month}{m.partial && <span className="text-amber-600 font-normal"> (جارٍ)</span>}</td>
+                {villes.map((v) => {
+                  const c = m.driverSupportByVille?.[v];
+                  return (
+                    <td key={v} className={`p-2 tabular-nums ${c ? "" : "text-gray-300"}`} title={tip(v, c)}>
+                      {c ? int(c.total) : "0"}
+                    </td>
+                  );
+                })}
+                <td className="p-2 font-bold tabular-nums">{int(t)}</td>
+              </tr>
+            );
+          })}
+          {footer.map(([label, rows]) => {
+            const per = sumRows(rows);
+            const all = villes.reduce((s, v) => s + (per[v]?.total ?? 0), 0);
+            return (
+              <tr key={label} className="border-t-2 font-black bg-gray-50">
+                <td className="p-2 whitespace-nowrap">{label}</td>
+                {villes.map((v) => (
+                  <td key={v} className="p-2 tabular-nums" title={tip(v, per[v])}>
+                    {int(per[v]?.total ?? 0)}
+                    {all > 0 && <div className="font-normal text-gray-500">{(((per[v]?.total ?? 0) * 100) / all).toFixed(1)}%</div>}
+                  </td>
+                ))}
+                <td className="p-2 tabular-nums">{int(all)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="mt-2 text-[11px] text-gray-500">
+        مرّر الفأرة على أي خانة لرؤية التفصيل (Boost + بونص + تحديات). مجموع كل شهر = «حوافز السائقين» في التسويق لنفس الشهر.
+        Boost والبونص حسب ولاية المحل وشهر إكمال الطلب، والتحديات حسب ولاية السائق وشهر الصرف.
+      </p>
+    </div>
+  );
+}
 
 /** دعم السائقين لكل ولاية: Boost التوصيل + البونص المدفوع (ولاية المحل) + مكافآت التحديات (ولاية السائق) */
 function DriverSupportByRegion({ regions, pLabel }: { regions: Report["operations"]["regions"]; pLabel: string }) {
