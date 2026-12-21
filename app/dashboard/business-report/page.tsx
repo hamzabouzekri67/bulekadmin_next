@@ -54,8 +54,9 @@ type Report = {
     activeStores: number;
     activeDrivers: number;
     regions: {
-      ville: string; orders: number; stores: number; buyers: number;
+      ville: string; orders: number; stores: number; buyers: number; drivers: number;
       foodSales: number; platformRevenue: number; population: number | null;
+      driverSupport: { boost: number; bonus: number; rewards: number; total: number; perOrder: number };
     }[];
   };
   financial: {
@@ -337,6 +338,8 @@ export default function BusinessReportPage() {
 
         <QTable title="Financial information" titleAr="البيانات المالية" rows={finRows} />
 
+        {o.regions.length > 0 && <DriverSupportByRegion regions={o.regions} pLabel={pLabel} />}
+
         <div className="bg-white rounded-2xl border p-4 overflow-x-auto">
           <h2 className="font-black text-gray-800 mb-3 flex justify-between">
             <span>Monthly figures since launch</span><span dir="rtl">البيانات الشهرية منذ الإطلاق</span>
@@ -466,6 +469,68 @@ export default function BusinessReportPage() {
 }
 
 type Row = { n: number; en: string; ar: string; value: string; hint?: string; tone?: "pos" | "neg"; warn?: boolean };
+
+/** دعم السائقين لكل ولاية: Boost التوصيل + البونص المدفوع (ولاية المحل) + مكافآت التحديات (ولاية السائق) */
+function DriverSupportByRegion({ regions, pLabel }: { regions: Report["operations"]["regions"]; pLabel: string }) {
+  const rows = [...regions].sort((a, b) => b.driverSupport.total - a.driverSupport.total);
+  const sum = (f: (r: (typeof rows)[number]) => number) => rows.reduce((s, r) => s + f(r), 0);
+  const total = sum((r) => r.driverSupport.total);
+  const orders = sum((r) => r.orders);
+  return (
+    <div className="bg-white rounded-2xl border p-4 overflow-x-auto" dir="rtl">
+      <h3 className="font-black text-gray-800 mb-2 text-sm">دعم السائقين حسب الولاية ({pLabel})</h3>
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="text-gray-500 border-b">
+            {["الولاية", "سائقون", "طلبات", "Boost التوصيل", "بونص الفترة", "مكافآت التحديات", "مجموع الدعم", "% من الدعم", "الدعم لكل طلب"].map((h) => (
+              <th key={h} className="p-2 text-right whitespace-nowrap">{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const pct = total > 0 ? (r.driverSupport.total * 100) / total : 0;
+            return (
+              <tr key={r.ville} className="border-t">
+                <td className="p-2 font-bold">{r.ville}</td>
+                <td className="p-2">{int(r.drivers)}</td>
+                <td className="p-2">{int(r.orders)}</td>
+                <td className="p-2 tabular-nums">{int(r.driverSupport.boost)}</td>
+                <td className="p-2 tabular-nums">{int(r.driverSupport.bonus)}</td>
+                <td className="p-2 tabular-nums">{int(r.driverSupport.rewards)}</td>
+                <td className="p-2 font-bold tabular-nums">{da(r.driverSupport.total)}</td>
+                <td className="p-2">
+                  <div className="flex items-center gap-2">
+                    <div className="h-2 w-20 rounded bg-gray-100 overflow-hidden">
+                      <div className="h-full rounded bg-[#257de0]" style={{ width: `${pct}%` }} />
+                    </div>
+                    <span className="tabular-nums">{pct.toFixed(1)}%</span>
+                  </div>
+                </td>
+                <td className="p-2 tabular-nums">{r.orders ? da(r.driverSupport.perOrder) : "—"}</td>
+              </tr>
+            );
+          })}
+          <tr className="border-t-2 font-black bg-gray-50">
+            <td className="p-2">المجموع</td>
+            <td className="p-2 text-gray-400">—</td>
+            <td className="p-2">{int(orders)}</td>
+            <td className="p-2 tabular-nums">{int(sum((r) => r.driverSupport.boost))}</td>
+            <td className="p-2 tabular-nums">{int(sum((r) => r.driverSupport.bonus))}</td>
+            <td className="p-2 tabular-nums">{int(sum((r) => r.driverSupport.rewards))}</td>
+            <td className="p-2 tabular-nums">{da(total)}</td>
+            <td className="p-2">100%</td>
+            <td className="p-2 tabular-nums">{orders ? da(total / orders) : "—"}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="mt-2 text-[11px] text-gray-500">
+        Boost التوصيل والبونص المدفوع يُنسبان لولاية المحل (طلبات الطعام المكتملة)، ومكافآت التحديات لولاية السائق.
+        السائقون = من أكمل طلب طعام واحداً على الأقل في الولاية.
+      </p>
+    </div>
+  );
+}
 
 /** بيان صافي الربح: الإيرادات − التسويق ودعم المنصة − المصاريف الأخرى */
 function ProfitStatement({ pf, monthsTxt, multiMonth, missingTxt }: { pf: Profit; monthsTxt: string; multiMonth: boolean; missingTxt: string }) {
