@@ -67,6 +67,7 @@ export default function PromoPage() {
   const [maxDiscountAmount, setMaxDiscountAmount] = useState("0");
   const [deliveryDiscount, setDeliveryDiscount] = useState("0");
   const [isFirstOrderOnly, setIsFirstOrderOnly] = useState(false);
+  const [autoApply, setAutoApply] = useState(false);
   const [deliveryBearer, setDeliveryBearer] = useState<DeliveryBearer>("app");
   const [storeShare, setStoreShare] = useState("0");
   const [appShare, setAppShare] = useState("100");
@@ -212,6 +213,7 @@ export default function PromoPage() {
       maxDiscountAmount,
       deliveryDiscount,
       isFirstOrderOnly: String(isFirstOrderOnly),
+      autoApply: String(isFirstOrderOnly && autoApply),
       deliveryBearer,
       radius: radius || "2000",
       isActive: "true",
@@ -559,6 +561,19 @@ export default function PromoPage() {
               onChange={(event) => setIsFirstOrderOnly(event.target.checked)}
             />
           </label>
+
+          {isFirstOrderOnly && (
+            <label className="flex items-center justify-between gap-3 bg-gray-50 rounded-xl px-4 py-3">
+              <span className="text-sm font-medium text-gray-700">
+                يتطبّق تلقائياً للزبون الجديد (بلا ما يكتب الكود)
+              </span>
+              <input
+                type="checkbox"
+                checked={autoApply}
+                onChange={(event) => setAutoApply(event.target.checked)}
+              />
+            </label>
+          )}
 
           <label className="block">
             <span className="block text-xs font-semibold text-gray-500 mb-2">

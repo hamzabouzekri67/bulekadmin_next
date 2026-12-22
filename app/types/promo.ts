@@ -14,6 +14,7 @@ export interface PromoCodeItem {
   maxDiscountAmount: number;
   deliveryDiscount: number;
   isFirstOrderOnly: boolean;
+  autoApply?: boolean;
   deliveryBearer: DeliveryBearer;
   imagePromo: string | null;
   radius: number;
