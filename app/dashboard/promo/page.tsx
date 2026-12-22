@@ -13,7 +13,7 @@ import { useUser } from "@/app/context/UserContext";
 import { StoreData } from "@/app/types/store";
 import type { DeliveryBearer, PromoCodeItem } from "@/app/types/promo";
 import { searchandFindStore } from "../featured/api/api_featured";
-import { addPromoCode, listPromoCodes, setPromoStatus } from "./api/promo";
+import { addPromoCode, listPromoCodes, listRegionCities, setPromoStatus } from "./api/promo";
 
 const WEEK_DAYS = [
   { value: 0, label: "أحد" },
@@ -71,10 +71,11 @@ export default function PromoPage() {
   const [deliveryBearer, setDeliveryBearer] = useState<DeliveryBearer>("app");
   const [storeShare, setStoreShare] = useState("0");
   const [appShare, setAppShare] = useState("100");
-  const [radius, setRadius] = useState("2000");
   const [lng, setLng] = useState("");
   const [lat, setLat] = useState("");
-  const [cities, setCities] = useState("");
+  // المدن: قائمة من المناطق المعرّفة (نفس كتابة ville في المطاعم) — فارغة = كل المدن
+  const [cities, setCities] = useState<string[]>([]);
+  const [regionCities, setRegionCities] = useState<{ ville: string; stores: number }[]>([]);
   const [usageLimitPerUser, setUsageLimitPerUser] = useState("1");
   const [fromTime, setFromTime] = useState("");
   const [toTime, setToTime] = useState("");
@@ -115,6 +116,7 @@ export default function PromoPage() {
     }
     setReady(true);
     void loadPromos();
+    void listRegionCities().then(setRegionCities);
   }, [user, authLoading, router]);
 
   useEffect(() => {
@@ -138,7 +140,7 @@ export default function PromoPage() {
       setLng(String(point.coordinates[0]));
       setLat(String(point.coordinates[1]));
     }
-    if (store.ville) setCities(store.ville);
+    if (store.ville) setCities([store.ville]);
   };
 
   const toggleDay = (day: number) => {
@@ -166,8 +168,11 @@ export default function PromoPage() {
   const submitPromo = async (event: FormEvent) => {
     event.preventDefault();
     const code = promoCode.trim();
-    const longitude = Number(lng);
-    const latitude = Number(lat);
+    // المركز ما يتستعملش في الحساب (النطاق = مسافة الزبون↔المطعم) → اختياري، افتراضي قسنطينة
+    const lngNum = lng.trim() === "" ? NaN : Number(lng);
+    const latNum = lat.trim() === "" ? NaN : Number(lat);
+    const longitude = Number.isFinite(lngNum) ? lngNum : 6.6147;
+    const latitude = Number.isFinite(latNum) ? latNum : 36.365;
     const storePart = Number(storePercent);
     const appPart = Number(defaultPercent);
     const restaurantPart = Number(storeShare);
@@ -179,10 +184,6 @@ export default function PromoPage() {
     }
     if (!expiringDate) {
       showNotice(false, "تاريخ الانتهاء مطلوب");
-      return;
-    }
-    if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
-      showNotice(false, "إحداثيات المركز مطلوبة");
       return;
     }
     if (
@@ -215,10 +216,10 @@ export default function PromoPage() {
       isFirstOrderOnly: String(isFirstOrderOnly),
       autoApply: String(isFirstOrderOnly && autoApply),
       deliveryBearer,
-      radius: radius || "2000",
+      radius: "0", // 0 = يتبع «مسافة ظهور المحلات» تاع مدينة المطعم
       isActive: "true",
       usageLimitPerUser: usageLimitPerUser || "1",
-      cities,
+      cities: JSON.stringify(cities),
       lng: String(longitude),
       lat: String(latitude),
       center: JSON.stringify({
@@ -459,51 +460,39 @@ export default function PromoPage() {
                 onChange={(event) => setUsageLimitPerUser(event.target.value)}
               />
             </label>
-            <label className="block">
+            {/* نصف القطر: تنحّى — الكود يبان حسب «مسافة ظهور المحلات» تاع كل مدينة */}
+            {/* خط الطول/العرض: تنحّاو (ما يأثّروش على الحساب) — يتعمّرو وحدهم من «ربط بمتجر» ولا افتراضي قسنطينة */}
+            <div className="block md:col-span-2">
               <span className="block text-xs font-semibold text-gray-500 mb-2">
-                نصف القطر (متر)
+                المدن {cities.length === 0 ? "(كل المدن)" : `(${cities.length})`}
               </span>
-              <input
-                type="number"
-                min={0}
-                className={inputClass}
-                value={radius}
-                onChange={(event) => setRadius(event.target.value)}
-              />
-            </label>
-            <label className="block">
-              <span className="block text-xs font-semibold text-gray-500 mb-2">
-                خط الطول
-              </span>
-              <input
-                className={inputClass}
-                value={lng}
-                onChange={(event) => setLng(event.target.value)}
-                placeholder="3.05"
-              />
-            </label>
-            <label className="block">
-              <span className="block text-xs font-semibold text-gray-500 mb-2">
-                خط العرض
-              </span>
-              <input
-                className={inputClass}
-                value={lat}
-                onChange={(event) => setLat(event.target.value)}
-                placeholder="36.75"
-              />
-            </label>
-            <label className="block md:col-span-2">
-              <span className="block text-xs font-semibold text-gray-500 mb-2">
-                المدن، مفصولة بفاصلة
-              </span>
-              <input
-                className={inputClass}
-                value={cities}
-                onChange={(event) => setCities(event.target.value)}
-                placeholder="Alger, Oran"
-              />
-            </label>
+              <div className="flex flex-wrap gap-2">
+                {regionCities.length === 0 && (
+                  <span className="text-xs text-gray-400">جارٍ تحميل المدن...</span>
+                )}
+                {regionCities.map((r) => {
+                  const selected = cities.includes(r.ville);
+                  return (
+                    <button
+                      key={r.ville}
+                      type="button"
+                      onClick={() =>
+                        setCities((prev) =>
+                          prev.includes(r.ville) ? prev.filter((c) => c !== r.ville) : [...prev, r.ville],
+                        )
+                      }
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                        selected
+                          ? "bg-[#e91818] text-white border-[#e91818]"
+                          : "bg-gray-50 text-gray-600 border-gray-200"
+                      }`}
+                    >
+                      {r.ville} <span className="opacity-70">· {r.stores}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <label className="block">
               <span className="block text-xs font-semibold text-gray-500 mb-2">
                 من الساعة

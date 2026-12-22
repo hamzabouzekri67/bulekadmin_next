@@ -16,6 +16,25 @@ async function readBody<T>(res: Response): Promise<PromoApiResult<T>> {
   return data;
 }
 
+/** المدن (المناطق) المعرّفة + عدد المحلات — نفس مصدر صفحة «مسافة ظهور المحلات» */
+export async function listRegionCities(): Promise<{ ville: string; stores: number }[]> {
+  try {
+    const res = await fetch(`${API_URL}/dash/storeRadius`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(await tokenHeader()) },
+      body: "{}",
+    });
+    const data = await res.json();
+    const regions = Array.isArray(data?.result?.regions) ? data.result.regions : [];
+    const seen = new Set<string>();
+    return regions
+      .filter((r: any) => typeof r?.ville === "string" && r.ville.trim() && !seen.has(r.ville) && seen.add(r.ville))
+      .map((r: any) => ({ ville: r.ville, stores: Number(r.stores) || 0 }));
+  } catch {
+    return [];
+  }
+}
+
 export async function listPromoCodes(): Promise<PromoApiResult<PromoCodeItem[]>> {
   const res = await fetch(`${API_URL}${LIST_PROMO}`, {
     method: "GET",
