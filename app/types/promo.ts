@@ -15,6 +15,8 @@ export interface PromoCodeItem {
   deliveryDiscount: number;
   isFirstOrderOnly: boolean;
   autoApply?: boolean;
+  isAffiliate?: boolean;
+  deliveryBearerRatio?: { storeShare?: number; appShare?: number; total?: number };
   deliveryBearer: DeliveryBearer;
   imagePromo: string | null;
   radius: number;

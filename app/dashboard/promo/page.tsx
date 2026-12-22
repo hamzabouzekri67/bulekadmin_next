@@ -5,7 +5,10 @@ import { useRouter } from "next/navigation";
 import {
   Loader2,
   MapPin,
+  Pencil,
   Power,
+  Trash2,
+  X,
   Search,
   TicketPercent,
 } from "lucide-react";
@@ -13,7 +16,14 @@ import { useUser } from "@/app/context/UserContext";
 import { StoreData } from "@/app/types/store";
 import type { DeliveryBearer, PromoCodeItem } from "@/app/types/promo";
 import { searchandFindStore } from "../featured/api/api_featured";
-import { addPromoCode, listPromoCodes, listRegionCities, setPromoStatus } from "./api/promo";
+import {
+  addPromoCode,
+  deletePromoCode,
+  listPromoCodes,
+  listRegionCities,
+  setPromoStatus,
+  updatePromoCode,
+} from "./api/promo";
 
 const WEEK_DAYS = [
   { value: 0, label: "أحد" },
@@ -33,6 +43,19 @@ function minutesOf(value: string): number {
   const [hours, minutes] = value.split(":").map(Number);
   if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return 0;
   return Math.min(1440, Math.max(0, hours * 60 + minutes));
+}
+
+function timeOf(minutes?: number): string {
+  if (!minutes || !Number.isFinite(minutes)) return "";
+  const h = Math.floor(minutes / 60) % 24;
+  const m = minutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function dateInputOf(ms: number): string {
+  const d = new Date(Number(ms));
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function promoKey(item: PromoCodeItem): string {
@@ -68,6 +91,8 @@ export default function PromoPage() {
   const [deliveryDiscount, setDeliveryDiscount] = useState("0");
   const [isFirstOrderOnly, setIsFirstOrderOnly] = useState(false);
   const [autoApply, setAutoApply] = useState(false);
+  // كود راهو يتعدّل (null = إضافة كود جديد)
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [deliveryBearer, setDeliveryBearer] = useState<DeliveryBearer>("app");
   const [storeShare, setStoreShare] = useState("0");
   const [appShare, setAppShare] = useState("100");
@@ -242,18 +267,75 @@ export default function PromoPage() {
 
     setSaving(true);
     try {
-      const data = await addPromoCode(fields, image);
-      showNotice(Boolean(data.status), data.message || "تعذر إضافة الكود");
+      const data = editingId
+        ? await updatePromoCode(editingId, fields, image)
+        : await addPromoCode(fields, image);
+      showNotice(Boolean(data.status), data.message || "تعذر حفظ الكود");
       if (data.status) {
-        setPromoCode("");
-        setContent("");
-        setImage(null);
+        resetForm();
         await loadPromos();
       }
     } catch {
       showNotice(false, "تعذر الاتصال بالخادم");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const resetForm = () => {
+    setEditingId(null);
+    setPromoCode("");
+    setContent("");
+    setImage(null);
+  };
+
+  // يعمّر الفورم بمعلومات الكود باش تعدّلو
+  const startEdit = (item: PromoCodeItem) => {
+    const id = item.id || item._id;
+    if (!id) return;
+    setEditingId(id);
+    setPromoCode(item.promoCode || "");
+    setContent(item.content || "");
+    setExpiringDate(dateInputOf(item.expiringDate));
+    setStorePercent(String(item.storePercent ?? 0));
+    setDefaultPercent(String(item.defaultPercent ?? 0));
+    setMinOrderAmount(String(item.minOrderAmount ?? 0));
+    setMaxDiscountAmount(String(item.maxDiscountAmount ?? 0));
+    setDeliveryDiscount(String(item.deliveryDiscount ?? 0));
+    setIsFirstOrderOnly(Boolean(item.isFirstOrderOnly));
+    setAutoApply(Boolean(item.autoApply));
+    setDeliveryBearer(item.deliveryBearer || "app");
+    setStoreShare(String(item.deliveryBearerRatio?.storeShare ?? (item.deliveryBearer === "store" ? 100 : item.deliveryBearer === "both" ? 50 : 0)));
+    setAppShare(String(item.deliveryBearerRatio?.appShare ?? (item.deliveryBearer === "store" ? 0 : item.deliveryBearer === "both" ? 50 : 100)));
+    setUsageLimitPerUser(String(item.usageLimitPerUser ?? 1));
+    setCities(Array.isArray(item.cities) ? item.cities : []);
+    setFromTime(timeOf(item.timeSlot?.from));
+    setToTime(timeOf(item.timeSlot?.to));
+    setDaysOfWeek(item.timeSlot?.daysOfWeek ?? []);
+    setRestaurantId(item.restaurantId ? String(item.restaurantId) : "");
+    const c = item.center?.coordinates;
+    setLng(c ? String(c[0]) : "");
+    setLat(c ? String(c[1]) : "");
+    setImage(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const removePromo = async (item: PromoCodeItem) => {
+    const id = item.id || item._id;
+    if (!id) return;
+    if (!window.confirm(`حذف الكود ${item.promoCode}؟ إذا تستعمل في طلبيات يتعطّل برك.`)) return;
+    setBusyId(id);
+    try {
+      const data = await deletePromoCode(id);
+      showNotice(Boolean(data.status), data.message || "تعذر حذف الكود");
+      if (data.status) {
+        if (editingId === id) resetForm();
+        await loadPromos();
+      }
+    } catch {
+      showNotice(false, "تعذر الاتصال بالخادم");
+    } finally {
+      setBusyId("");
     }
   };
 
@@ -309,7 +391,21 @@ export default function PromoPage() {
           onSubmit={submitPromo}
           className="lg:col-span-3 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm space-y-4"
         >
-          <h2 className="font-bold text-gray-800">كود جديد</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-bold text-gray-800">
+              {editingId ? `تعديل الكود ${promoCode}` : "كود جديد"}
+            </h2>
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                className="flex items-center gap-1 text-xs font-bold text-gray-500 hover:text-[#e91818]"
+              >
+                <X size={14} />
+                إلغاء التعديل
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <label className="block">
               <span className="block text-xs font-semibold text-gray-500 mb-2">
@@ -613,7 +709,7 @@ export default function PromoPage() {
             disabled={saving}
             className="w-full h-11 rounded-xl bg-[#e91818] text-white font-bold text-sm disabled:bg-gray-300"
           >
-            {saving ? "جارٍ الحفظ..." : "إضافة الكود"}
+            {saving ? "جارٍ الحفظ..." : editingId ? "حفظ التعديلات" : "إضافة الكود"}
           </button>
         </form>
 
@@ -659,15 +755,37 @@ export default function PromoPage() {
                     <p className="text-xs text-gray-500">
                       خصم {item.totalPercent || 0}% · توصيل {item.deliveryBearer}
                     </p>
-                    <button
-                      type="button"
-                      disabled={busyId === (item.id || item._id)}
-                      onClick={() => togglePromo(item)}
-                      className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold border border-gray-200 hover:border-[#e91818] hover:text-[#e91818] disabled:opacity-50"
-                    >
-                      <Power size={14} />
-                      {item.isActive ? "تعطيل" : "تفعيل"}
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={busyId === (item.id || item._id)}
+                        onClick={() => togglePromo(item)}
+                        className="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold border border-gray-200 hover:border-[#e91818] hover:text-[#e91818] disabled:opacity-50"
+                      >
+                        <Power size={14} />
+                        {item.isActive ? "تعطيل" : "تفعيل"}
+                      </button>
+                      {!item.isAffiliate && (
+                        <button
+                          type="button"
+                          disabled={busyId === (item.id || item._id)}
+                          onClick={() => startEdit(item)}
+                          className="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold border border-gray-200 hover:border-[#e91818] hover:text-[#e91818] disabled:opacity-50"
+                        >
+                          <Pencil size={14} />
+                          تعديل
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busyId === (item.id || item._id)}
+                        onClick={() => removePromo(item)}
+                        className="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold border border-red-100 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                      >
+                        <Trash2 size={14} />
+                        حذف
+                      </button>
+                    </div>
                   </article>
                 );
               })}
