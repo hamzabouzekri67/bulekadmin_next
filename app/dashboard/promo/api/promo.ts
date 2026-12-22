@@ -24,12 +24,18 @@ export async function listRegionCities(): Promise<{ ville: string; stores: numbe
       headers: { "Content-Type": "application/json", ...(await tokenHeader()) },
       body: "{}",
     });
-    const data = await res.json();
+    type RegionRow = { ville?: unknown; stores?: unknown };
+    const data = (await res.json()) as { result?: { regions?: RegionRow[] } };
     const regions = Array.isArray(data?.result?.regions) ? data.result.regions : [];
     const seen = new Set<string>();
-    return regions
-      .filter((r: any) => typeof r?.ville === "string" && r.ville.trim() && !seen.has(r.ville) && seen.add(r.ville))
-      .map((r: any) => ({ ville: r.ville, stores: Number(r.stores) || 0 }));
+    const out: { ville: string; stores: number }[] = [];
+    for (const r of regions) {
+      const ville = typeof r?.ville === "string" ? r.ville.trim() : "";
+      if (!ville || seen.has(ville)) continue;
+      seen.add(ville);
+      out.push({ ville, stores: Number(r.stores) || 0 });
+    }
+    return out;
   } catch {
     return [];
   }
