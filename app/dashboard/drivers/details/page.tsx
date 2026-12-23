@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, Suspense } from "react";
+import DriverScoreCard from "./DriverScoreCard";
 import { useParams, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import {
@@ -185,6 +186,8 @@ const DetailsContent = () => {
           onChanged={(patch) => setDriverDetailes((d) => (d ? { ...d, ...patch } : d))}
         />
       )}
+
+      {driverDetailes?._id && <DriverScoreCard driverId={String(driverDetailes._id)} />}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
         {/* 2. Quick Recharge: Modern Chips Style */}
