@@ -15,7 +15,8 @@ type DriverScore = {
   warningAt: number;
   penaltyAt: number;
   penalized: boolean;
-  level: "new" | "good" | "normal" | "weak" | "penalized";
+  level: "new" | "good" | "normal" | "weak" | "probation" | "penalized";
+  probation?: boolean;
   color?: HealthColor;
 };
 
@@ -36,6 +37,7 @@ const LEVELS: Record<DriverScore["level"], { label: string; cls: string }> = {
   normal: { label: "عادي", cls: "bg-blue-100 text-blue-700" },
   new: { label: "جديد", cls: "bg-gray-100 text-gray-700" },
   weak: { label: "ضعيف", cls: "bg-orange-100 text-orange-700" },
+  probation: { label: "تحت المراقبة — تعاقب البارح", cls: "bg-orange-100 text-orange-800" },
   penalized: { label: "معاقب — آخر واحد اليوم", cls: "bg-red-100 text-red-700" },
 };
 
