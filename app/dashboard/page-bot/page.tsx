@@ -1,8 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, Bot, Check, Link2, Loader2, MessageCircle, ShieldCheck, Users } from "lucide-react";
-import { getPageBotSettings, savePageBotSettings, type PageBotSettings, type PageBotTopic } from "./api";
+import { AlertCircle, Bot, Check, Link2, Loader2, MessageCircle, RefreshCw, ShieldCheck, Undo2, Users } from "lucide-react";
+import {
+  getPageBotSettings,
+  listHandoffs,
+  returnToBot,
+  savePageBotSettings,
+  type HandedOffConversation,
+  type PageBotSettings,
+  type PageBotTopic,
+} from "./api";
 
 /*
  * صلاحيات بوت الصفحة (Messenger + Instagram), super_admin.
@@ -74,6 +82,96 @@ function Section({ icon, title, children }: { icon: React.ReactNode; title: stri
   );
 }
 
+const PLATFORM_LABEL = { messenger: "Messenger", instagram: "Instagram" } as const;
+
+function timeAgo(iso?: string) {
+  if (!iso) return "";
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (m < 60) return `قبل ${m} د`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `قبل ${h} سا` : `قبل ${Math.round(h / 24)} يوم`;
+}
+
+/** المحادثات اللي حوّلها البوت للفريق: البوت ساكت فيهم حتى نرجّعوهم */
+function Handoffs({ onChange }: { onChange: () => void }) {
+  const [rows, setRows] = useState<HandedOffConversation[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = () =>
+    listHandoffs().then((r) => {
+      if (r.status && r.result) setRows(r.result);
+      else setErr(r.message ?? "تعذّر التحميل");
+    });
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function back(body: { id: string } | { all: true }, key: string) {
+    if ("all" in body && !confirm("ترجّع قاع المحادثات للبوت؟")) return;
+    setBusy(key);
+    setErr(null);
+    const r = await returnToBot(body);
+    setBusy(null);
+    if (!r.status) return setErr(r.message || "فشل");
+    await load();
+    onChange();
+  }
+
+  return (
+    <Section icon={<Users size={18} />} title="محادثات عند الفريق">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-gray-500">البوت ساكت في هاد المحادثات. جاوب الزبون من الصفحة، ولا رجّعها للبوت.</p>
+        <div className="flex gap-2">
+          <button type="button" onClick={load} className="flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+            <RefreshCw size={13} /> تحديث
+          </button>
+          {!!rows?.length && (
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => back({ all: true }, "all")}
+              className="flex items-center gap-1 rounded-lg bg-[#e91818] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#c41414] disabled:opacity-60"
+            >
+              {busy === "all" ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />} رجّع الكل للبوت
+            </button>
+          )}
+        </div>
+      </div>
+      {err && <p className="text-xs text-red-700">{err}</p>}
+      {rows === null ? (
+        <Loader2 className="animate-spin text-[#e91818]" size={18} />
+      ) : rows.length === 0 ? (
+        <p className="rounded-xl bg-gray-50 px-3 py-4 text-center text-sm text-gray-500">حتى محادثة ما راهي عند الفريق</p>
+      ) : (
+        <ul className="divide-y divide-gray-100">
+          {rows.map((c) => (
+            <li key={c._id} className="flex items-center justify-between gap-3 py-2.5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="rounded-full bg-gray-100 px-2 py-0.5 font-semibold text-gray-700">{PLATFORM_LABEL[c.platform] ?? c.platform}</span>
+                  {c.handoffReason && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[#c41414]">{c.handoffReason}</span>}
+                  <span className="text-gray-400">{timeAgo(c.lastAt || c.handoffAt)}</span>
+                </div>
+                <p className="mt-1 truncate text-sm text-gray-800">{c.lastText || "—"}</p>
+              </div>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => back({ id: c._id }, c._id)}
+                className="flex shrink-0 items-center gap-1 rounded-lg border border-[#e91818] px-3 py-1.5 text-xs font-bold text-[#e91818] hover:bg-red-50 disabled:opacity-60"
+              >
+                {busy === c._id ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />} رجّع للبوت
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
 export default function PageBotPage() {
   const [cfg, setCfg] = useState<PageBotSettings>(EMPTY);
   const [loading, setLoading] = useState(true);
@@ -87,6 +185,11 @@ export default function PageBotPage() {
       setLoading(false);
     });
   }, []);
+
+  const reloadStats = () =>
+    getPageBotSettings().then((r) => {
+      if (r.status && r.result) setCfg((c) => ({ ...c, stats: r.result!.stats }));
+    });
 
   const set = <K extends keyof PageBotSettings>(k: K, v: PageBotSettings[K]) => setCfg((c) => ({ ...c, [k]: v }));
 
@@ -128,6 +231,8 @@ export default function PageBotPage() {
           </div>
         )}
       </header>
+
+      <Handoffs onChange={reloadStats} />
 
       <Section icon={<MessageCircle size={18} />} title="التشغيل">
         <Toggle checked={cfg.enabled} onChange={(v) => set("enabled", v)} label="البوت يرد وحدو" hint="كي يكون مطفي، الرسائل تتسجل والفريق يجاوب بيدو" />

@@ -37,6 +37,18 @@ async function post<T>(path: string, body: unknown): Promise<Result<T>> {
   }
 }
 
+export interface HandedOffConversation {
+  _id: string;
+  platform: "messenger" | "instagram";
+  lastText?: string;
+  handoffReason?: string;
+  handoffAt?: string;
+  lastAt?: string;
+}
+
+export const listHandoffs = () => post<HandedOffConversation[]>("/dash/listPageBotHandoffs", {});
+export const returnToBot = (body: { id: string } | { all: true }) => post<{ modified: number }>("/dash/returnPageBotConversation", body);
+
 export const getPageBotSettings = () => post<PageBotSettings>(GET, {});
 export const savePageBotSettings = (s: PageBotSettings) => {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
