@@ -73,7 +73,7 @@ const STATUS: Record<string, [string, string]> = {
   completed: ["سُلّمت", "bg-green-50 text-green-700"],
   rejected: ["انتهت", "bg-gray-100 text-gray-600"],
 };
-const BY: Record<string, string> = { store: "المحل", driver: "عرض سائق", accept: "قبول" };
+const BY: Record<string, string> = { store: "المحل", client: "الزبون", driver: "عرض سائق", accept: "قبول" };
 
 export default function StoreDeliveriesPage() {
   const [rows, setRows] = useState<Row[]>([]);

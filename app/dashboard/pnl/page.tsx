@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Database, FileSpreadsheet, Plus, Printer, RotateCcw, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Database, Plus, Printer, RotateCcw, Trash2 } from "lucide-react";
 import { dashPost } from "@/lib/dashApi";
 
 type Branch = { name: string; ordersPct: number; platformPct: number };
@@ -57,9 +57,6 @@ type RegionStats = {
   campaignPlatform: number; cashbackApp: number; referralDelivery: number; driverBonus: number;
 };
 type PnlStats = { month: string; days: number; regions: RegionStats[]; driverRequest: { orders: number; discount: number } };
-// المدخلات اليدوية اللي تتحفظ في قاعدة البيانات لكل شهر (web_backend service/pnl_sheet.ts)
-type Manual = Pick<Inputs, "servers" | "ads" | "taxes" | "other" | "partnerBase" | "branches">;
-const manualOf = (p: Inputs): Manual => ({ servers: p.servers, ads: p.ads, taxes: p.taxes, other: p.other, partnerBase: p.partnerBase, branches: p.branches });
 const sumKey = (rs: RegionStats[], k: keyof Omit<RegionStats, "ville">) => rs.reduce((s, r) => s + (Number(r[k]) || 0), 0);
 const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
@@ -90,73 +87,6 @@ export default function PnlPage() {
   const [real, setReal] = useState<PnlStats | null>(null);
   const [realErr, setRealErr] = useState("");
   const [realLoading, setRealLoading] = useState(false);
-
-  // ===== حفظ المدخلات اليدوية في قاعدة البيانات (لكل شهر) =====
-  const [dbMonth, setDbMonth] = useState<string | null>(null); // الشهر اللي تحمّلت مدخلاتو
-  const [saveState, setSaveState] = useState<"" | "saving" | "saved" | "error">("");
-  const lastSaved = useRef("");
-
-  useEffect(() => {
-    if (!loaded) return;
-    let cancelled = false;
-    setDbMonth(null);
-    (async () => {
-      const res = await dashPost<Partial<Manual> | null>("/dash/pnlInputs", { month });
-      if (cancelled) return;
-      if (!res?.status) return setSaveState("error"); // ما نحفظوش باش ما نكتبوش فوق بيانات ما تحمّلتش
-      const saved = res.result;
-      const isCurrent = month === new Date().toISOString().slice(0, 7);
-      setInp((p) => {
-        let next = p;
-        if (saved) {
-          next = {
-            ...p,
-            servers: saved.servers ?? 0,
-            ads: saved.ads ?? 0,
-            taxes: saved.taxes ?? 0,
-            other: saved.other ?? 0,
-            partnerBase: saved.partnerBase ?? p.partnerBase,
-            branches: saved.branches?.length ? saved.branches : p.branches,
-          };
-        } else if (!isCurrent) {
-          next = { ...p, servers: 0, ads: 0, taxes: 0, other: 0 };
-        }
-        // الشهر الحالي بلا بيانات: القيم القديمة من المتصفح تتحفظ وحدها (نقل من localStorage)
-        lastSaved.current = saved || !isCurrent ? JSON.stringify(manualOf(next)) : "";
-        return next;
-      });
-      setDbMonth(month);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [month, loaded]);
-
-  const manualJson = JSON.stringify(manualOf(inp));
-  useEffect(() => {
-    if (dbMonth !== month || manualJson === lastSaved.current) return;
-    setSaveState("saving");
-    const t = setTimeout(async () => {
-      const res = await dashPost("/dash/savePnlInputs", { month, ...JSON.parse(manualJson) });
-      if (res?.status) {
-        lastSaved.current = manualJson;
-        setSaveState("saved");
-      } else setSaveState("error");
-    }, 800);
-    return () => clearTimeout(t);
-  }, [manualJson, dbMonth, month]);
-
-  // ===== الإرسال لـ Google Sheet =====
-  const [sync, setSync] = useState<{ loading: boolean; ok?: boolean; msg: string; url?: string }>({ loading: false, msg: "" });
-  const syncSheet = async () => {
-    setSync({ loading: true, msg: "" });
-    const res = await dashPost<{ tab: string; url: string; bottomLine: number }>("/dash/pnlSheetSync", { month });
-    if (res?.status && res.result) {
-      setSync({ loading: false, ok: true, msg: `تبعثت ورقة «${res.result.tab}» · الربح الصافي ${fmt(res.result.bottomLine)}`, url: res.result.url });
-    } else {
-      setSync({ loading: false, ok: false, msg: res?.message || "فشل الإرسال للـ Sheet" });
-    }
-  };
 
   // جلب الأرقام الحقيقية للشهر وملء الحاسبة بها
   const loadReal = async () => {
@@ -282,31 +212,10 @@ export default function PnlPage() {
           <button onClick={loadReal} disabled={realLoading} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 text-white text-sm font-bold disabled:opacity-50">
             <Database size={16} /> {realLoading ? "جارٍ الجلب..." : "جلب الأرقام الحقيقية"}
           </button>
-          <button
-            onClick={syncSheet}
-            disabled={sync.loading || saveState === "saving" || dbMonth !== month}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#e91818] text-white text-sm font-bold hover:bg-red-700 disabled:opacity-50"
-          >
-            <FileSpreadsheet size={16} /> {sync.loading ? "جارٍ الإرسال..." : "ابعث للـ Sheet"}
-          </button>
           <p className="text-[11px] text-gray-500 flex-1 min-w-[220px]">
-            يملأ الحاسبة من طلبات الطعام المسلَّمة في الشهر. السيرفرات والإعلانات والضرائب ونسب الشركاء يدوية وتتحفظ لكل شهر
-            {saveState === "saving" && " · جارٍ الحفظ..."}
-            {saveState === "saved" && " · ✓ محفوظ"}
-            {saveState === "error" && " · ⚠️ فشل الحفظ"}
-            . الـ Sheet يتبعث وحدو في اليوم 1 من كل شهر.
+            يملأ الحاسبة من طلبات الطعام المسلَّمة في الشهر. السيرفرات والإعلانات والضرائب ونسب الشركاء تبقى يدوية.
           </p>
         </div>
-        {sync.msg && (
-          <p className={`mt-2 text-xs font-bold ${sync.ok ? "text-green-700" : "text-red-600"}`}>
-            {sync.msg}
-            {sync.url && (
-              <a href={sync.url} target="_blank" rel="noreferrer" className="mr-2 underline">
-                حل الجدول
-              </a>
-            )}
-          </p>
-        )}
         {realErr && <p className="mt-2 text-xs font-bold text-red-600">{realErr}</p>}
         {real && !realErr && (
           <div className="mt-3 overflow-x-auto">

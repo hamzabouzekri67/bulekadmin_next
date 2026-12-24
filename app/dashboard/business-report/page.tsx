@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Printer, RefreshCw, Save } from "lucide-react";
+import { FileSpreadsheet, Plus, Printer, RefreshCw, Save, Trash2 } from "lucide-react";
 import { dashPost } from "@/lib/dashApi";
 
 /** تقرير «بيانات المشروع» — Business information (EN/AR). كل الأرقام من web_backend /dash/businessReport */
 
 type MonthInputs = { salaries: number; servers: number; marketing: number; other: number };
+/** شريك: ياخذ pct% من إيرادات المنصة في مدينتو */
+type Partner = { name: string; ville: string; pct: number };
 type Inputs = {
   launchDate?: string | null;
   capitalAmount?: number;
@@ -14,12 +16,15 @@ type Inputs = {
   commissionNote?: string;
   population?: Record<string, number>;
   months?: Record<string, MonthInputs>;
+  partners?: Partner[];
 };
 type MonthRow = {
   month: string; partial: boolean; inPeriod: boolean; orders: number; buyers: number; foodSales: number; platformRevenue: number;
   marketingOrders: number; marketingRewards: number; marketingManual: number; marketing: number;
   driverIncentives: number; compensation: number; operatingOpex: number;
   opex: number; opexEntered: boolean; netProfit: number;
+  partnersShare: number; netProfitBeforePartners: number;
+  partnersBy: (Partner & { share: number })[];
   driverSupportByVille: Record<string, { boost: number; bonus: number; rewards: number; total: number; orders: number }>;
 };
 type PeriodKey = "30d" | "1m" | "3m" | "6m" | "12m" | "60m" | "all";
@@ -38,6 +43,7 @@ type Profit = {
   driverIncentives: number; compensation: number;
   opex: MonthInputs; opexTotal: number; operatingTotal: number; operatingMonthlyAvg: number;
   opexMonthlyAvg: number; marketingMonthlyAvg: number; netProfit: number; netProfitMonthlyAvg: number; missingOpexMonths: string[];
+  partnersShare: number; netProfitBeforePartners: number;
 };
 type Report = {
   generatedAt: string;
@@ -97,6 +103,9 @@ export default function BusinessReportPage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState("");
   const [period, setPeriod] = useState<PeriodKey>("30d");
+  // نسخة التقرير في Google Sheet (web_backend service/pnl_sheet.ts)
+  const [sheetMonth, setSheetMonth] = useState("");
+  const [sync, setSync] = useState<{ loading: boolean; ok?: boolean; msg: string; url?: string }>({ loading: false, msg: "" });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -120,7 +129,20 @@ export default function BusinessReportPage() {
     if (!res?.status) return setSaved("فشل الحفظ");
     setSaved("تم الحفظ — جارٍ إعادة الحساب");
     await load();
-    setSaved("تم الحفظ");
+    setSaved("تم الحفظ · الـ Sheet يتحدّث وحدو");
+  };
+
+  const syncSheet = async () => {
+    const month = sheetMonth || rep?.monthly[rep.monthly.length - 1]?.month;
+    if (!month) return;
+    setSync({ loading: true, msg: "" });
+    const res = await dashPost<{ tabs: string[]; netProfit: number | null; url: string }>("/dash/pnlSheetSync", { month });
+    if (res?.status && res.result) {
+      const np = res.result.netProfit;
+      setSync({ loading: false, ok: true, msg: `تبعث: ${res.result.tabs.join(" + ")}${np != null ? ` · صافي الربح ${int(np)} دج` : ""}`, url: res.result.url });
+    } else {
+      setSync({ loading: false, ok: false, msg: res?.message || "فشل الإرسال للـ Sheet" });
+    }
   };
 
   const setMonth = (k: string, patch: Partial<MonthInputs>) =>
@@ -235,7 +257,7 @@ export default function BusinessReportPage() {
       n: 15, en: "Monthly net profit or loss (DA)", ar: "صافي الربح أو الخسارة الشهرية",
       value: multiMonth ? `${da(pf.netProfitMonthlyAvg)} / شهر` : da(pf.netProfit),
       hint:
-        `${monthsTxt}: إيرادات ${da(pf.platformRevenue)} − تسويق ودعم المنصة ${da(pf.marketing.total)} − أجور وسيرفرات وأخرى ${da(pf.opexTotal - pf.opex.marketing)} = ${da(pf.netProfit)}` +
+        `${monthsTxt}: إيرادات ${da(pf.platformRevenue)} − تسويق ودعم المنصة ${da(pf.marketing.total)} − أجور وسيرفرات وأخرى ${da(pf.opexTotal - pf.opex.marketing)}${pf.partnersShare ? ` − حصة الشركاء ${da(pf.partnersShare)}` : ""} = ${da(pf.netProfit)}` +
         (missingOpex ? ` · ⚠️ ${missingTxt}، الربح أعلى من الحقيقي` : ""),
       tone: pf.netProfit >= 0 ? "pos" : "neg", warn: missingOpex,
     },
@@ -353,7 +375,7 @@ export default function BusinessReportPage() {
                 {[
                   ["Month", "الشهر"], ["Completed orders", "الطلبات المكتملة"], ["Unique buyers", "العملاء الفريدون"],
                   ["Food sales (DA)", "مبيعات الطعام (دج)"], ["Platform revenue (DA)", "إيرادات المنصة (دج)"],
-                  ["Marketing (DA)", "التسويق (دج)"], ["Net profit (DA)", "صافي الربح (دج)"],
+                  ["Marketing (DA)", "التسويق (دج)"], ["Partners (DA)", "حصة الشركاء (دج)"], ["Net profit (DA)", "صافي الربح (دج)"],
                 ].map(([en, ar]) => (
                   <th key={en} className="p-2 text-left whitespace-nowrap">{en}<div className="font-normal text-gray-400" dir="rtl">{ar}</div></th>
                 ))}
@@ -370,7 +392,10 @@ export default function BusinessReportPage() {
                   <td className="p-2" title={`تمويل الطلبات ${int(m.marketingOrders)} + حوافز السائقين ${int(m.driverIncentives)} + مكافآت وعمولات ${int(m.marketingRewards)} + تعويضات ${int(m.compensation)} + مُدخل ${int(m.marketingManual)}`}>
                     {int(m.marketing)}
                   </td>
-                  <td className={`p-2 font-bold ${m.netProfit < 0 ? "text-red-600" : "text-green-700"}`} title={`إيرادات ${int(m.platformRevenue)} − تسويق ودعم ${int(m.marketing)} − مصاريف أخرى ${int(m.operatingOpex)}`}>
+                  <td className="p-2" title={(m.partnersBy ?? []).map((x) => `${x.name} (${x.ville} ${x.pct}%): ${int(x.share)}`).join(" · ")}>
+                    {int(m.partnersShare ?? 0)}
+                  </td>
+                  <td className={`p-2 font-bold ${m.netProfit < 0 ? "text-red-600" : "text-green-700"}`} title={`إيرادات ${int(m.platformRevenue)} − تسويق ودعم ${int(m.marketing)} − مصاريف أخرى ${int(m.operatingOpex)} − حصة الشركاء ${int(m.partnersShare ?? 0)}`}>
                     {int(m.netProfit)}{!m.opexEntered && <span className="text-amber-600 font-normal">*</span>}
                   </td>
                 </tr>
@@ -386,6 +411,7 @@ export default function BusinessReportPage() {
                   <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.foodSales, 0))}</td>
                   <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.platformRevenue, 0))}</td>
                   <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.marketing, 0))}</td>
+                  <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + (m.partnersShare ?? 0), 0))}</td>
                   <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.netProfit, 0))}</td>
                 </tr>
               ))}
@@ -394,7 +420,7 @@ export default function BusinessReportPage() {
           <p className="mt-2 text-[11px] text-gray-500" dir="rtl">
             إيرادات المنصة = العمولة + رسوم الخدمة + حصة المنصة من التوصيل (ما يُخصم من رصيد السائق).
             التسويق = كل دعم تدفعه المنصة من جيبها: تمويل الطلبات (برومو، توصيل مجاني، عروض، طوابع، كاش باك؛ تخفيض المحل غير محسوب) + حوافز السائقين (بونص، Boost، تحديات) + مكافآت الدعوة والولاء + عمولات المؤثرين + تعويضات الزبائن + التسويق المُدخل.
-            صافي الربح = الإيرادات − التسويق − الأجور والسيرفرات والمصاريف الأخرى.
+            صافي الربح = الإيرادات − التسويق − الأجور والسيرفرات والمصاريف الأخرى − حصة الشركاء.
             العملاء الفريدون لا يُجمعون بين الأشهر. * = مصاريف الشهر غير مُدخلة.
           </p>
         </div>
@@ -406,11 +432,25 @@ export default function BusinessReportPage() {
           <h2 className="font-black text-gray-800">الأرقام غير الموجودة في قاعدة البيانات (تُدخل يدوياً)</h2>
           <div className="flex items-center gap-3">
             {saved && <span className="text-xs font-bold text-green-700">{saved}</span>}
+            <select value={sheetMonth} onChange={(e) => setSheetMonth(e.target.value)} className="border rounded-lg px-2 py-2 text-sm bg-white" title="الشهر اللي تتبعث ورقتو للـ Sheet">
+              <option value="">آخر شهر</option>
+              {[...rep.monthly].reverse().map(({ month: k }) => <option key={k} value={k}>{k}</option>)}
+            </select>
+            <button onClick={syncSheet} disabled={sync.loading || saving} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#e91818] text-white text-sm font-bold hover:bg-red-700 disabled:opacity-50">
+              <FileSpreadsheet size={16} /> {sync.loading ? "جارٍ الإرسال..." : "ابعث للـ Sheet"}
+            </button>
             <button onClick={save} disabled={saving} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 text-white text-sm font-bold disabled:opacity-50">
               <Save size={16} /> {saving ? "جارٍ الحفظ..." : "حفظ وإعادة الحساب"}
             </button>
           </div>
         </div>
+
+        {sync.msg && (
+          <p className={`text-xs font-bold ${sync.ok ? "text-green-700" : "text-red-600"}`}>
+            {sync.msg}
+            {sync.url && <a href={sync.url} target="_blank" rel="noreferrer" className="mr-2 underline">حل الجدول</a>}
+          </p>
+        )}
 
         <div className="grid gap-3 md:grid-cols-4">
           <label className="block">
@@ -436,6 +476,55 @@ export default function BusinessReportPage() {
                 onChange={(v) => setInp({ ...inp, population: { ...(inp.population ?? {}), [c]: v } })} />
             ))}
           </div>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-sm font-black text-gray-700">الشركاء (كل شريك ياخذ % من إيرادات المنصة في مدينتو)</h3>
+            <button
+              onClick={() => setInp({ ...inp, partners: [...(inp.partners ?? []), { name: "", ville: cities[0] ?? "", pct: 0 }] })}
+              className="flex items-center gap-1 text-xs font-bold text-[#e91818]"
+            >
+              <Plus size={14} /> إضافة شريك
+            </button>
+          </div>
+          {(inp.partners ?? []).length === 0 ? (
+            <p className="text-xs text-gray-500">ما كاش شركاء: الإيرادات كاملة لـ Bulek.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-gray-500 text-xs">
+                  {["الاسم", "المدينة", "% للشريك", ""].map((h) => <th key={h} className="p-2 text-right">{h}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {(inp.partners ?? []).map((pt, i) => {
+                  const setPartner = (patch: Partial<Partner>) =>
+                    setInp({ ...inp, partners: (inp.partners ?? []).map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+                  return (
+                    <tr key={i} className="border-t">
+                      <td className="p-1"><input value={pt.name} placeholder="اسم الشريك" onChange={(e) => setPartner({ name: e.target.value })} className="w-full border rounded-lg px-2 py-1" /></td>
+                      <td className="p-1">
+                        <select value={pt.ville} onChange={(e) => setPartner({ ville: e.target.value })} className="w-full border rounded-lg px-2 py-1 bg-white">
+                          {Array.from(new Set([...cities, pt.ville].filter(Boolean))).map((c) => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                      </td>
+                      <td className="p-1">
+                        <input type="number" min={0} max={100} value={pt.pct || ""} placeholder="0"
+                          onChange={(e) => setPartner({ pct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
+                          className="w-24 border rounded-lg px-2 py-1" />
+                      </td>
+                      <td className="p-1 text-center">
+                        <button onClick={() => setInp({ ...inp, partners: (inp.partners ?? []).filter((_, j) => j !== i) })} className="text-gray-400 hover:text-red-600">
+                          <Trash2 size={16} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
 
         <div className="overflow-x-auto">
@@ -650,6 +739,7 @@ function ProfitStatement({ pf, monthsTxt, multiMonth, missingTxt }: { pf: Profit
     { label: "الأجور", value: -pf.opex.salaries, sub: true },
     { label: "السيرفرات", value: -pf.opex.servers, sub: true },
     { label: "أخرى", value: -pf.opex.other, sub: true },
+    ...(pf.partnersShare ? [{ label: "حصة الشركاء", value: -pf.partnersShare, bold: true }] : []),
   ];
   const cell = (v: number) => (v === 0 ? "0" : `${v < 0 ? "−" : ""}${int(Math.abs(v))}`);
   return (

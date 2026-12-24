@@ -875,6 +875,7 @@ export const UI_DICT: Record<string, [string, string]> = {
   "المتجر": ["Magasin", "المتجر"],
   "المجموع الإجمالي": ["Total général", "المجموع الإجمالي"],
   "المحل": ["Magasin", "المحل"],
+  "الزبون": ["Client", "الزبون"],
   "المدعو يحصل على توصيل مجاني لأول طلبية": ["L'invité reçoit la livraison gratuite sur sa première commande", "المدعو يحصل على توصيل مجاني لأول طلبية"],
   "المدن، مفصولة بفاصلة": ["Villes, séparées par une virgule", "المدن، مفصولة بفاصلة"],
   "المرتبط بهذا التبويب": ["lié à cet onglet", "المرتبط بهذا التبويب"],
