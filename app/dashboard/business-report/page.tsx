@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { FileSpreadsheet, Plus, Printer, RefreshCw, Save, Trash2 } from "lucide-react";
+import { CopyPlus, FileSpreadsheet, Plus, Printer, RefreshCw, Save, Trash2 } from "lucide-react";
 import { dashPost } from "@/lib/dashApi";
 
 /** تقرير «بيانات المشروع» — Business information (EN/AR). كل الأرقام من web_backend /dash/businessReport */
 
 type MonthInputs = { salaries: number; servers: number; marketing: number; other: number };
 /** شريك ولاية: pct% من ربح ولايتو (إيرادات − تمويل الطلبات − دعم السائقين) · مستثمر: pct% من صافي ربح التطبيق كامل */
-type Partner = { name: string; scope?: "city" | "app"; ville: string; pct: number };
+type Partner = { name: string; scope?: "city" | "app"; ville: string; pct: number; from?: string };
 type Inputs = {
   launchDate?: string | null;
   capitalAmount?: number;
@@ -500,6 +500,8 @@ export default function BusinessReportPage() {
           <p className="text-[11px] text-gray-500 mb-2">
             شريك ولاية: % من ربح ولايتو برك = إيرادات المنصة فيها − تمويل الطلبات (برومو، توصيل مجاني، كاش باك) − دعم السائقين (Boost، بونص، تحديات).
             مستثمر في التطبيق كامل: % من صافي ربح التطبيق بعد كل المصاريف وحصص شركاء الولايات. الخسارة = ما ياخذ والو.
+            <br />
+            تبدّلت النسبة؟ ما تبدّلش السطر القديم: ورك على «نسبة جديدة» وحط الشهر اللي تبدا فيه. الأشهر اللي قبل يبقاو بالنسبة القديمة. نسبة 0 = الشراكة وفات.
           </p>
           {(inp.partners ?? []).length === 0 ? (
             <p className="text-xs text-gray-500">ما كاش شركاء: الربح كامل لـ Bulek.</p>
@@ -507,7 +509,7 @@ export default function BusinessReportPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-gray-500 text-xs">
-                  {["الاسم", "النوع", "المدينة", "النسبة %", ""].map((h) => <th key={h} className="p-2 text-right">{h}</th>)}
+                  {["الاسم", "النوع", "المدينة", "النسبة %", "ابتداءً من", ""].map((h) => <th key={h} className="p-2 text-right">{h}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -537,7 +539,21 @@ export default function BusinessReportPage() {
                           onChange={(e) => setPartner({ pct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
                           className="w-24 border rounded-lg px-2 py-1" />
                       </td>
-                      <td className="p-1 text-center">
+                      <td className="p-1">
+                        <input type="month" value={pt.from ?? ""} title="فارغ = من الإطلاق" onChange={(e) => setPartner({ from: e.target.value })} className="border rounded-lg px-2 py-1" />
+                      </td>
+                      <td className="p-1 text-center whitespace-nowrap">
+                        <button
+                          title="نسبة جديدة من هاد الشهر"
+                          onClick={() => {
+                            const list = [...(inp.partners ?? [])];
+                            list.splice(i + 1, 0, { ...pt, pct: 0, from: rep.currentMonth });
+                            setInp({ ...inp, partners: list });
+                          }}
+                          className="text-gray-400 hover:text-[#e91818] ml-2"
+                        >
+                          <CopyPlus size={16} />
+                        </button>
                         <button onClick={() => setInp({ ...inp, partners: (inp.partners ?? []).filter((_, j) => j !== i) })} className="text-gray-400 hover:text-red-600">
                           <Trash2 size={16} />
                         </button>
