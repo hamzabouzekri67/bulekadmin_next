@@ -45,6 +45,7 @@ import {
   UserX,
   TrendingUp,
   MessageSquareWarning,
+  Bot,
 } from "lucide-react";
 
 export default function AppBar() {
@@ -272,6 +273,12 @@ export default function AppBar() {
       href: "/dashboard/referral",
       label: t("nav.referral"),
       icon: <Gift size={20} />,
+      roles: ["super_admin"],
+    },
+    {
+      href: "/dashboard/page-bot",
+      label: t("nav.pageBot"),
+      icon: <Bot size={20} />,
       roles: ["super_admin"],
     },
     {
