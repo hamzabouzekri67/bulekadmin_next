@@ -65,7 +65,12 @@ const describe = (o: Offer) =>
   (o.maxDiscount > 0 && o.type === "percent" ? ` · سقف ${o.maxDiscount} دج` : "") +
   (o.type !== "free_delivery" && o.freeDelivery ? " + توصيل مجاني" : "");
 
-const toLocal = (d: string | null) => (d ? new Date(d).toISOString().slice(0, 16) : "");
+// الخانة datetime-local تحب الوقت المحلي (ماشي UTC): بلا هاد التحويل كانت تبيّن ساعة قبل في الجزائر
+const toLocal = (d: string | null) => {
+  if (!d) return "";
+  const x = new Date(d);
+  return new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
 
 export default function AppOffersPage() {
   const { user } = useUser();
