@@ -7,8 +7,8 @@ import { dashPost } from "@/lib/dashApi";
 /** تقرير «بيانات المشروع» — Business information (EN/AR). كل الأرقام من web_backend /dash/businessReport */
 
 type MonthInputs = { salaries: number; servers: number; marketing: number; other: number };
-/** شريك: ياخذ pct% من إيرادات المنصة في مدينتو */
-type Partner = { name: string; ville: string; pct: number };
+/** شريك ولاية: pct% من ربح ولايتو (إيرادات − تمويل الطلبات − دعم السائقين) · مستثمر: pct% من صافي ربح التطبيق كامل */
+type Partner = { name: string; scope?: "city" | "app"; ville: string; pct: number };
 type Inputs = {
   launchDate?: string | null;
   capitalAmount?: number;
@@ -24,8 +24,14 @@ type MonthRow = {
   driverIncentives: number; compensation: number; operatingOpex: number;
   opex: number; opexEntered: boolean; netProfit: number;
   partnersShare: number; netProfitBeforePartners: number;
-  partnersBy: (Partner & { share: number })[];
+  cities?: CityRow[];
+  partnersBy: (Partner & { share: number; base: number; cityRevenue?: number; cityCosts?: number; cityProfit?: number })[];
   driverSupportByVille: Record<string, { boost: number; bonus: number; rewards: number; total: number; orders: number }>;
+};
+/** ربح ولاية في شهر: إيرادات المنصة − تمويل الطلبات − دعم السائقين */
+type CityRow = {
+  ville: string; orders: number; foodSales: number; revenue: number; incentives: number; driverSupport: number; profit: number;
+  partners: { name: string; pct: number; share: number }[];
 };
 type PeriodKey = "30d" | "1m" | "3m" | "6m" | "12m" | "60m" | "all";
 const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
@@ -364,6 +370,7 @@ export default function BusinessReportPage() {
         {o.regions.length > 0 && <DriverSupportByRegion regions={o.regions} pLabel={pLabel} />}
 
         <DriverSupportMonthly monthly={rep.monthly} periodKey={P.key} />
+        <CityProfitMonthly monthly={rep.monthly} />
 
         <div className="bg-white rounded-2xl border p-4 overflow-x-auto">
           <h2 className="font-black text-gray-800 mb-3 flex justify-between">
@@ -392,7 +399,9 @@ export default function BusinessReportPage() {
                   <td className="p-2" title={`تمويل الطلبات ${int(m.marketingOrders)} + حوافز السائقين ${int(m.driverIncentives)} + مكافآت وعمولات ${int(m.marketingRewards)} + تعويضات ${int(m.compensation)} + مُدخل ${int(m.marketingManual)}`}>
                     {int(m.marketing)}
                   </td>
-                  <td className="p-2" title={(m.partnersBy ?? []).map((x) => `${x.name} (${x.ville} ${x.pct}%): ${int(x.share)}`).join(" · ")}>
+                  <td className="p-2" title={(m.partnersBy ?? []).map((x) => x.scope === "app"
+                    ? `${x.name} (مستثمر): ${x.pct}% × ربح التطبيق ${int(x.base)} = ${int(x.share)}`
+                    : `${x.name}: ${x.pct}% × ربح ${x.ville} ${int(x.cityProfit ?? 0)} (إيرادات ${int(x.cityRevenue ?? 0)} − تمويل ودعم السائقين ${int(x.cityCosts ?? 0)}) = ${int(x.share)}`).join(" · ")}>
                     {int(m.partnersShare ?? 0)}
                   </td>
                   <td className={`p-2 font-bold ${m.netProfit < 0 ? "text-red-600" : "text-green-700"}`} title={`إيرادات ${int(m.platformRevenue)} − تسويق ودعم ${int(m.marketing)} − مصاريف أخرى ${int(m.operatingOpex)} − حصة الشركاء ${int(m.partnersShare ?? 0)}`}>
@@ -480,21 +489,25 @@ export default function BusinessReportPage() {
 
         <div>
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-black text-gray-700">الشركاء (كل شريك ياخذ % من إيرادات المنصة في مدينتو)</h3>
+            <h3 className="text-sm font-black text-gray-700">الشركاء والمستثمرين</h3>
             <button
-              onClick={() => setInp({ ...inp, partners: [...(inp.partners ?? []), { name: "", ville: cities[0] ?? "", pct: 0 }] })}
+              onClick={() => setInp({ ...inp, partners: [...(inp.partners ?? []), { name: "", scope: "city", ville: cities[0] ?? "", pct: 0 }] })}
               className="flex items-center gap-1 text-xs font-bold text-[#e91818]"
             >
               <Plus size={14} /> إضافة شريك
             </button>
           </div>
+          <p className="text-[11px] text-gray-500 mb-2">
+            شريك ولاية: % من ربح ولايتو برك = إيرادات المنصة فيها − تمويل الطلبات (برومو، توصيل مجاني، كاش باك) − دعم السائقين (Boost، بونص، تحديات).
+            مستثمر في التطبيق كامل: % من صافي ربح التطبيق بعد كل المصاريف وحصص شركاء الولايات. الخسارة = ما ياخذ والو.
+          </p>
           {(inp.partners ?? []).length === 0 ? (
-            <p className="text-xs text-gray-500">ما كاش شركاء: الإيرادات كاملة لـ Bulek.</p>
+            <p className="text-xs text-gray-500">ما كاش شركاء: الربح كامل لـ Bulek.</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-gray-500 text-xs">
-                  {["الاسم", "المدينة", "% للشريك", ""].map((h) => <th key={h} className="p-2 text-right">{h}</th>)}
+                  {["الاسم", "النوع", "المدينة", "النسبة %", ""].map((h) => <th key={h} className="p-2 text-right">{h}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -505,9 +518,19 @@ export default function BusinessReportPage() {
                     <tr key={i} className="border-t">
                       <td className="p-1"><input value={pt.name} placeholder="اسم الشريك" onChange={(e) => setPartner({ name: e.target.value })} className="w-full border rounded-lg px-2 py-1" /></td>
                       <td className="p-1">
-                        <select value={pt.ville} onChange={(e) => setPartner({ ville: e.target.value })} className="w-full border rounded-lg px-2 py-1 bg-white">
-                          {Array.from(new Set([...cities, pt.ville].filter(Boolean))).map((c) => <option key={c} value={c}>{c}</option>)}
+                        <select value={pt.scope ?? "city"} onChange={(e) => setPartner(e.target.value === "app" ? { scope: "app", ville: "" } : { scope: "city", ville: pt.ville || cities[0] || "" })} className="w-full border rounded-lg px-2 py-1 bg-white">
+                          <option value="city">شريك ولاية</option>
+                          <option value="app">مستثمر (التطبيق كامل)</option>
                         </select>
+                      </td>
+                      <td className="p-1">
+                        {pt.scope === "app" ? (
+                          <span className="text-xs text-gray-500">كل الولايات</span>
+                        ) : (
+                          <select value={pt.ville} onChange={(e) => setPartner({ ville: e.target.value })} className="w-full border rounded-lg px-2 py-1 bg-white">
+                            {Array.from(new Set([...cities, pt.ville].filter(Boolean))).map((c) => <option key={c} value={c}>{c}</option>)}
+                          </select>
+                        )}
                       </td>
                       <td className="p-1">
                         <input type="number" min={0} max={100} value={pt.pct || ""} placeholder="0"
@@ -556,6 +579,68 @@ export default function BusinessReportPage() {
           </table>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** ربح كل ولاية في الشهر المختار + حصة الشريك وواش يبقى لـ Bulek */
+function CityProfitMonthly({ monthly }: { monthly: MonthRow[] }) {
+  const withCities = monthly.filter((m) => (m.cities ?? []).length > 0);
+  const [month, setMonth] = useState("");
+  if (!withCities.length) return null;
+  const m = withCities.find((x) => x.month === month) ?? withCities[withCities.length - 1];
+  const cities = m.cities ?? [];
+  const tot = (f: (c: CityRow) => number) => cities.reduce((s, c) => s + f(c), 0);
+  const shareOf = (c: CityRow) => c.partners.reduce((s, p) => s + p.share, 0);
+  return (
+    <div className="bg-white rounded-2xl border p-4 overflow-x-auto" dir="rtl">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <h2 className="font-black text-gray-800">ربح كل ولاية</h2>
+        <select value={m.month} onChange={(e) => setMonth(e.target.value)} className="border rounded-lg px-2 py-1 text-sm bg-white">
+          {[...withCities].reverse().map((x) => <option key={x.month} value={x.month}>{x.month}{x.partial ? " (جارٍ)" : ""}</option>)}
+        </select>
+      </div>
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="text-gray-600 border-b">
+            {["الولاية", "الطلبات", "المبيعات", "إيرادات المنصة", "تمويل الطلبات", "دعم السائقين", "ربح الولاية", "الشريك", "حصة الشريك", "يبقى لـ Bulek"].map((h) => (
+              <th key={h} className="p-2 text-right whitespace-nowrap">{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {cities.map((c) => (
+            <tr key={c.ville} className="border-t">
+              <td className="p-2 font-bold">{c.ville}</td>
+              <td className="p-2">{int(c.orders)}</td>
+              <td className="p-2">{int(c.foodSales)}</td>
+              <td className="p-2">{int(c.revenue)}</td>
+              <td className="p-2 text-red-600">{c.incentives ? `−${int(c.incentives)}` : "0"}</td>
+              <td className="p-2 text-red-600">{c.driverSupport ? `−${int(c.driverSupport)}` : "0"}</td>
+              <td className={`p-2 font-bold ${c.profit < 0 ? "text-red-600" : "text-green-700"}`}>{int(c.profit)}</td>
+              <td className="p-2">{c.partners.map((p) => `${p.name} ${p.pct}%`).join(" · ") || "—"}</td>
+              <td className="p-2 text-red-600">{shareOf(c) ? `−${int(shareOf(c))}` : "0"}</td>
+              <td className={`p-2 font-bold ${c.profit - shareOf(c) < 0 ? "text-red-600" : "text-green-700"}`}>{int(c.profit - shareOf(c))}</td>
+            </tr>
+          ))}
+          <tr className="border-t-2 font-black bg-gray-50">
+            <td className="p-2">المجموع</td>
+            <td className="p-2">{int(tot((c) => c.orders))}</td>
+            <td className="p-2">{int(tot((c) => c.foodSales))}</td>
+            <td className="p-2">{int(tot((c) => c.revenue))}</td>
+            <td className="p-2">−{int(tot((c) => c.incentives))}</td>
+            <td className="p-2">−{int(tot((c) => c.driverSupport))}</td>
+            <td className="p-2">{int(tot((c) => c.profit))}</td>
+            <td className="p-2" />
+            <td className="p-2">−{int(tot(shareOf))}</td>
+            <td className="p-2">{int(tot((c) => c.profit - shareOf(c)))}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="mt-2 text-[11px] text-gray-500">
+        ربح الولاية = إيرادات المنصة فيها − تمويل الطلبات (برومو، توصيل مجاني، كاش باك) − دعم السائقين (Boost، بونص، تحديات).
+        الأجور والسيرفرات والإعلانات ومكافآت الدعوة والتعويضات مركزية، ما تتقسمش على الولايات، وتتنحى من بعد في صافي الربح.
+      </p>
     </div>
   );
 }
@@ -739,7 +824,7 @@ function ProfitStatement({ pf, monthsTxt, multiMonth, missingTxt }: { pf: Profit
     { label: "الأجور", value: -pf.opex.salaries, sub: true },
     { label: "السيرفرات", value: -pf.opex.servers, sub: true },
     { label: "أخرى", value: -pf.opex.other, sub: true },
-    ...(pf.partnersShare ? [{ label: "حصة الشركاء", value: -pf.partnersShare, bold: true }] : []),
+    ...(pf.partnersShare ? [{ label: "حصة الشركاء والمستثمرين", value: -pf.partnersShare, bold: true }] : []),
   ];
   const cell = (v: number) => (v === 0 ? "0" : `${v < 0 ? "−" : ""}${int(Math.abs(v))}`);
   return (
