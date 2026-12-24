@@ -22,7 +22,7 @@ const EMPTY: PageBotSettings = {
   enabled: true,
   platforms: { messenger: true, instagram: true },
   topics: { customer: true, promo: true, restaurant: true, driver: true, technical: true },
-  allowLinks: false,
+  allowLinks: true,
   allowPhones: false,
   maxRepliesPerHour: 20,
   handoffMessage: "شكراً 🙏 بعثنا رسالتك للفريق، ويجاوبوك في أقرب وقت.",
@@ -30,7 +30,7 @@ const EMPTY: PageBotSettings = {
 };
 
 const TOPICS: { key: PageBotTopic; label: string; hint: string }[] = [
-  { key: "customer", label: "أسئلة الزبائن", hint: "كيفاش نطلب، التوصيل، الدفع، الحساب" },
+  { key: "customer", label: "أسئلة الزبائن", hint: "كيفاش نطلب، التوصيل، الدفع، الحساب، وين راهي طلبيتي (بالرقم + الاسم)" },
   { key: "promo", label: "كود البرومو والمؤثرين", hint: "وين يتكتب الكود وكيفاش يخدم" },
   { key: "restaurant", label: "تسجيل مطعم ولا محل", hint: "الوثائق والخطوات" },
   { key: "driver", label: "تسجيل سائق", hint: "الوثائق والخطوات" },
@@ -259,8 +259,8 @@ export default function PageBotPage() {
 
       <Section icon={<Link2 size={18} />} title="واش يقدر يبعث">
         <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-          <Toggle checked={cfg.allowLinks} onChange={(v) => set("allowLinks", v)} label="روابط ومواقع" hint="مطفي: أي جواب فيه رابط ما يتبعثش ويروح للفريق" />
-          <Toggle checked={cfg.allowPhones} onChange={(v) => set("allowPhones", v)} label="أرقام تيليفون وإيميلات" hint="مطفي: نفس الشي" />
+          <Toggle checked={cfg.allowLinks} onChange={(v) => set("allowLinks", v)} label="الروابط الرسمية" hint="الموقع وروابط التطبيقات في المتاجر برك. أي رابط آخر يتحبس ديما" />
+          <Toggle checked={cfg.allowPhones} onChange={(v) => set("allowPhones", v)} label="أرقام تيليفون وإيميلات" hint="خليه مطفي: البوت ما يعطيش أرقام الزبائن ولا السائقين" />
         </div>
         <label className="block max-w-xs space-y-1 px-3">
           <span className="text-xs font-semibold text-gray-700">أكثر عدد ردود لكل زبون في الساعة</span>
