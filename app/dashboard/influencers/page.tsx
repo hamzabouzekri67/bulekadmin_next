@@ -15,6 +15,7 @@ interface Row {
   discountType?: string;
   value?: number;
   maxDiscountAmount?: number;
+  foodPercent?: number;
   minOrderAmount?: number;
   influencerName: string;
   influencerPhone: string;
@@ -260,6 +261,7 @@ function CreateModal({ onClose, onDone, edit }: { onClose: () => void; onDone: (
           discountType: edit.discountType ?? "FREE_DELIVERY",
           value: n(edit.value),
           maxDiscountAmount: n(edit.maxDiscountAmount),
+          foodPercent: n(edit.foodPercent),
           commissionPerOrder: String(edit.commissionPerOrder),
           expiresAt: edit.expiresAt ? edit.expiresAt.slice(0, 10) : inMonth,
           maxUsesTotal: n(edit.maxUsesTotal),
@@ -272,6 +274,7 @@ function CreateModal({ onClose, onDone, edit }: { onClose: () => void; onDone: (
           discountType: "FREE_DELIVERY",
           value: "",
           maxDiscountAmount: "",
+          foodPercent: "",
           commissionPerOrder: "100",
           expiresAt: inMonth,
           maxUsesTotal: "",
@@ -290,6 +293,7 @@ function CreateModal({ onClose, onDone, edit }: { onClose: () => void; onDone: (
       ...(edit ? { promoId: edit.id } : {}),
       value: Number(f.value) || 0,
       maxDiscountAmount: Number(f.maxDiscountAmount) || 0,
+      foodPercent: f.discountType === "PERCENT" ? 0 : Number(f.foodPercent) || 0,
       commissionPerOrder: Number(f.commissionPerOrder) || 0,
       maxUsesTotal: Number(f.maxUsesTotal) || 0,
       minOrderAmount: Number(f.minOrderAmount) || 0,
@@ -325,6 +329,21 @@ function CreateModal({ onClose, onDone, edit }: { onClose: () => void; onDone: (
               <option value="DELIVERY_FIXED">🚚 مبلغ ثابت على التوصيل</option>
             </select>
           </label>
+          {f.discountType !== "PERCENT" && (
+            <>
+              <label className="text-sm font-bold">
+                + تخفيض على الأكل % (اختياري)
+                <input type="number" min={0} max={100} value={f.foodPercent} onChange={set("foodPercent")} placeholder="0 = بلا" className={input} />
+              </label>
+              <label className="text-sm font-bold">
+                حد أقصى لتخفيض الأكل DA
+                <input type="number" value={f.maxDiscountAmount} onChange={set("maxDiscountAmount")} placeholder="0 = بلا حد" className={input} />
+              </label>
+              <p className="col-span-2 -mt-2 mb-3 text-[11px] text-gray-500">
+                كي المحل عندو توصيل مجاني أوتوماتيكي، التخفيض على الأكل هو اللي يخلّي الزبون يكتب الكود. والطلبية تتسجل باسم المؤثر حتى كي الخصم 0.
+              </p>
+            </>
+          )}
           {f.discountType !== "FREE_DELIVERY" && (
             <>
               <label className="text-sm font-bold">
