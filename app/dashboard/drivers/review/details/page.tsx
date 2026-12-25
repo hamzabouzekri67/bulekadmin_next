@@ -68,6 +68,17 @@ const DriverReviewPage = () => {
   const handleAction = async (action: "approve" | "reject") => {
     const driverId = driverDetailes?._id as string;
     if (!driverId) return;
+    // الرفض يحتاج سبب: يبان للسائق ولبوت الصفحة كي يسقسي على ملفو
+    let reason = "";
+    if (action === "reject") {
+      const v = prompt("سبب الرفض (يبان للسائق) · Motif du refus :");
+      if (v === null) return;
+      reason = v.trim();
+      if (!reason) {
+        alert("السبب مطلوب · Motif obligatoire");
+        return;
+      }
+    }
 
     try {
       setLoading(true);
@@ -75,7 +86,7 @@ const DriverReviewPage = () => {
       //  const status = action === "approve" ? "completed" : "rejected";
 
       // 1. إرسال طلب التحديث إلى الـ API
-      const response = await updateStatusDriver(driverId);
+      const response = await updateStatusDriver(driverId, action === "approve" ? "completed" : "rejected", reason);
 
       // 2. التحقق من نجاح عملية التحديث بأمان
       if (response && response.status === true) {
