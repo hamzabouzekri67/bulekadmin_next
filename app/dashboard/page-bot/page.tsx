@@ -109,7 +109,7 @@ function Handoffs({ onChange }: { onChange: () => void }) {
   }, []);
 
   async function back(body: { id: string } | { all: true }, key: string) {
-    if ("all" in body && !confirm("ترجّع قاع المحادثات للبوت؟")) return;
+    if ("all" in body && !confirm("تعلّم قاع المحادثات «تم»؟")) return;
     setBusy(key);
     setErr(null);
     const r = await returnToBot(body);
@@ -120,9 +120,9 @@ function Handoffs({ onChange }: { onChange: () => void }) {
   }
 
   return (
-    <Section icon={<Users size={18} />} title="محادثات عند الفريق">
+    <Section icon={<Users size={18} />} title="محادثات تحتاج الفريق">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-gray-500">البوت ساكت في هاد المحادثات. جاوب الزبون من الصفحة، ولا رجّعها للبوت.</p>
+        <p className="text-xs text-gray-500">البوت بعث خبر بلي هاد المحادثات تحتاج واحد من الفريق (والبوت يكمل يجاوب على الباقي). كي ترد بيدك من الصفحة، البوت يسكت ساعتين. «تم» تنحيها من القائمة.</p>
         <div className="flex gap-2">
           <button type="button" onClick={load} className="flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50">
             <RefreshCw size={13} /> تحديث
@@ -134,7 +134,7 @@ function Handoffs({ onChange }: { onChange: () => void }) {
               onClick={() => back({ all: true }, "all")}
               className="flex items-center gap-1 rounded-lg bg-[#e91818] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#c41414] disabled:opacity-60"
             >
-              {busy === "all" ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />} رجّع الكل للبوت
+              {busy === "all" ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />} الكل تم
             </button>
           )}
         </div>
@@ -143,7 +143,7 @@ function Handoffs({ onChange }: { onChange: () => void }) {
       {rows === null ? (
         <Loader2 className="animate-spin text-[#e91818]" size={18} />
       ) : rows.length === 0 ? (
-        <p className="rounded-xl bg-gray-50 px-3 py-4 text-center text-sm text-gray-500">حتى محادثة ما راهي عند الفريق</p>
+        <p className="rounded-xl bg-gray-50 px-3 py-4 text-center text-sm text-gray-500">حتى محادثة ما تحتاج الفريق</p>
       ) : (
         <ul className="divide-y divide-gray-100">
           {rows.map((c) => (
@@ -162,7 +162,7 @@ function Handoffs({ onChange }: { onChange: () => void }) {
                 onClick={() => back({ id: c._id }, c._id)}
                 className="flex shrink-0 items-center gap-1 rounded-lg border border-[#e91818] px-3 py-1.5 text-xs font-bold text-[#e91818] hover:bg-red-50 disabled:opacity-60"
               >
-                {busy === c._id ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />} رجّع للبوت
+                {busy === c._id ? <Loader2 size={13} className="animate-spin" /> : <Undo2 size={13} />} تم
               </button>
             </li>
           ))}
@@ -227,7 +227,7 @@ export default function PageBotPage() {
         {cfg.stats && (
           <div className="flex gap-2 text-xs">
             <span className="rounded-full bg-gray-100 px-3 py-1 font-semibold text-gray-700">عند البوت: {cfg.stats.bot}</span>
-            <span className="rounded-full bg-red-50 px-3 py-1 font-semibold text-[#c41414]">عند الفريق: {cfg.stats.human}</span>
+            <span className="rounded-full bg-red-50 px-3 py-1 font-semibold text-[#c41414]">تحتاج الفريق: {cfg.stats.human}</span>
           </div>
         )}
       </header>

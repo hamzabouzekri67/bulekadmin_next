@@ -32,6 +32,10 @@ export default function OffersPage() {
   const [maxFreeDeliveryDistance, setMaxFreeDeliveryDistance] = useState("");
   // أطباق قسم العروض تُحسب في حد التوصيل المجاني؟ (افتراضياً لا)
   const [offersCount, setOffersCount] = useState(false);
+  // أطباق قسم العروض تدخل في «خصم إجمالي الطلب»؟ (غير محدد = نعم)
+  const [offersInDiscount, setOffersInDiscount] = useState(true);
+  // سقف الخصم بالدينار كي يكون نسبة (فارغ = بلا سقف)
+  const [maxDiscountAmount, setMaxDiscountAmount] = useState("");
   // مدة العروض (datetime-local؛ فارغ = دائم)
   const [deliveryWin, setDeliveryWin] = useState({ start: "", end: "" });
   const [discountWin, setDiscountWin] = useState({ start: "", end: "" });
@@ -101,6 +105,8 @@ export default function OffersPage() {
         data.deliverySettings?.maxFreeDeliveryDistance ?? 0,
       );
       setOffersCount(data.deliverySettings?.offersCountTowardFreeDelivery === true);
+      setOffersInDiscount(data.discountSettings?.offersCountTowardDiscount !== false);
+      setMaxDiscountAmount(data.discountSettings?.maxDiscountAmount ? String(data.discountSettings.maxDiscountAmount) : "");
       setDeliveryWin({
         start: isoToLocal(data.deliverySettings?.startsAt),
         end: isoToLocal(data.deliverySettings?.endsAt),
@@ -181,6 +187,9 @@ export default function OffersPage() {
           restaurantShare: Number(restaurantShare),
           platformShare: Number(platformShare),
         },
+        offersCountTowardDiscount: offersInDiscount,
+        maxDiscountAmount:
+          hasOrderDiscount && discountType === "percentage" ? Math.max(0, Number(maxDiscountAmount) || 0) : 0,
         startsAt: discountWin.end ? localToIso(discountWin.start) : null,
         endsAt: localToIso(discountWin.end),
       },
@@ -534,6 +543,43 @@ export default function OffersPage() {
                         </option>
                       </select>
                     </div>
+
+                    {discountType === "percentage" && (
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-500 mb-2">
+                          سقف الخصم (DZD) · Plafond de la réduction
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="مثال: 500 (فارغ = بلا سقف)"
+                          className="w-full p-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#e91818]"
+                          value={maxDiscountAmount}
+                          onChange={(e) => setMaxDiscountAmount(e.target.value)}
+                        />
+                        <span className="mt-1 block text-[11px] text-gray-500">
+                          الخصم ما يفوتش هاد المبلغ مهما كانت السلة كبيرة.
+                        </span>
+                      </div>
+                    )}
+
+                    {/* أطباق قسم العروض تدخل في الخصم؟ */}
+                    <label className="md:col-span-2 flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 p-3">
+                      <input
+                        type="checkbox"
+                        className="mt-1 accent-[#e91818]"
+                        checked={offersInDiscount}
+                        onChange={(e) => setOffersInDiscount(e.target.checked)}
+                      />
+                      <span className="text-sm">
+                        <span className="block font-semibold text-gray-800">
+                          العروض تدخل في الخصم · Les offres sont incluses dans la réduction
+                        </span>
+                        <span className="block text-xs text-gray-500">
+                          إن لم يُؤشَّر: أطباق قسم العروض (اللي حطها المطعم) لا تُحسب في الحد الأدنى ولا يُطبّق عليها الخصم.
+                        </span>
+                      </span>
+                    </label>
 
                     <OfferDuration
                       start={discountWin.start}

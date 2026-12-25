@@ -49,6 +49,8 @@ export async function saveDocStore(
       discountType: string;
       discountValue: number;
       sponsoredBy: { restaurantShare: number; platformShare: number };
+      offersCountTowardDiscount?: boolean;
+      maxDiscountAmount?: number;
       startsAt?: string | null;
       endsAt?: string | null;
     };
