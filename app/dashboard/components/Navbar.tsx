@@ -324,6 +324,12 @@ export default function AppBar() {
       roles: ["super_admin"],
     },
     {
+      href: "/dashboard/ad-report",
+      label: t("nav.adReport"),
+      icon: <TrendingUp size={20} />,
+      roles: ["super_admin"],
+    },
+    {
       href: "/dashboard/driver-request-stats",
       label: t("nav.driverRequestStats"),
       icon: <Package size={20} />,

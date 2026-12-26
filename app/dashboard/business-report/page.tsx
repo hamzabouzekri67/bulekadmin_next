@@ -21,6 +21,7 @@ type Inputs = {
 type MonthRow = {
   month: string; partial: boolean; inPeriod: boolean; orders: number; buyers: number; foodSales: number; platformRevenue: number;
   marketingOrders: number; marketingRewards: number; marketingManual: number; marketing: number;
+  promoSpend?: number;
   driverIncentives: number; compensation: number; operatingOpex: number;
   opex: number; opexEntered: boolean; netProfit: number;
   partnersShare: number; netProfitBeforePartners: number;
@@ -51,6 +52,14 @@ type Profit = {
   opexMonthlyAvg: number; marketingMonthlyAvg: number; netProfit: number; netProfitMonthlyAvg: number; missingOpexMonths: string[];
   partnersShare: number; netProfitBeforePartners: number;
 };
+type PromoKind = "auto" | "manual" | "affiliate";
+const PROMO_KIND: Record<PromoKind, string> = { auto: "تلقائي", manual: "يكتبو الزبون", affiliate: "مؤثر" };
+type PromoSpend = {
+  total: number; appFood: number; appDelivery: number; storeTotal: number; orders: number;
+  avgPerOrder: number; pctOfRevenue: number;
+  byKind?: { kind: PromoKind; total: number; orders: number; avgPerOrder: number }[];
+  codes: { code: string; kind?: PromoKind; orders: number; buyers: number; appFood: number; appDelivery: number; appTotal: number; storeTotal: number }[];
+};
 type Report = {
   generatedAt: string;
   period: { key: PeriodKey; from: string; to: string; days: number; months: string[]; monthsExact: boolean };
@@ -80,6 +89,7 @@ type Report = {
       rates: { ratePct: number | null; orders: number; stores: number; effectivePct: number }[];
       note: string;
     };
+    promoCodes?: PromoSpend;
     avgCustomerDelivery: number;
     freeDeliveryPct: number;
     driverPay: { avgNet: number; avgGross: number };
@@ -275,6 +285,16 @@ export default function BusinessReportPage() {
         ` · حوافز السائقين (بونص، Boost، تحديات) ${da(pf.marketing.drivers)} · مكافآت الدعوة والولاء وعمولات المؤثرين ${da(pf.marketing.rewards)}` +
         ` · تعويضات الزبائن ${da(pf.marketing.compensation)} · تسويق مُدخل (إعلانات...) ${da(pf.marketing.manual)}`,
     },
+    ...(f.promoCodes ? [{
+      n: 17, en: "Promo code spend (DA, platform share)", ar: "المصروف على أكواد البرومو (دج، حصة المنصة)",
+      value: da(f.promoCodes.total),
+      hint:
+        `${w}: ${int(f.promoCodes.orders)} طلب بكود · أكل ${da(f.promoCodes.appFood)} + توصيل ${da(f.promoCodes.appDelivery)}` +
+        ` · ${da(f.promoCodes.avgPerOrder)}/طلب · ${f.promoCodes.pctOfRevenue}% من إيرادات المنصة` +
+        (f.promoCodes.storeTotal ? ` · حصة المحلات (ماشي علينا) ${da(f.promoCodes.storeTotal)}` : "") +
+        (f.promoCodes.byKind ?? []).filter((k) => k.orders > 0).map((k) => ` · ${PROMO_KIND[k.kind]}: ${da(k.total)} (${int(k.orders)} طلب)`).join("") +
+        ` · داخل في «تمويل الطلبات» تاع التسويق`,
+    } as Row] : []),
   ];
 
   const cities = Array.from(new Set([...o.regions.map((r) => r.ville), ...Object.keys(inp.population ?? {})]));
@@ -367,6 +387,49 @@ export default function BusinessReportPage() {
 
         <QTable title="Financial information" titleAr="البيانات المالية" rows={finRows} />
 
+        {f.promoCodes && f.promoCodes.codes.length > 0 && (
+          <div className="bg-white rounded-2xl border p-4 overflow-x-auto">
+            <h2 className="font-black text-gray-800 mb-3 flex justify-between">
+              <span>Promo code spend by code ({pLabel})</span><span dir="rtl">المصروف على كل كود برومو</span>
+            </h2>
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="text-gray-600 border-b">
+                  {["الكود", "النوع", "الطلبات", "الزبائن", "أكل (المنصة)", "توصيل (المنصة)", "المجموع على المنصة", "حصة المحل", "لكل طلب"].map((h) => (
+                    <th key={h} className="p-2 text-right whitespace-nowrap" dir="rtl">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {f.promoCodes.codes.map((c) => (
+                  <tr key={c.code} className="border-t">
+                    <td className="p-2 font-bold">{c.code}</td>
+                    <td className="p-2">{c.kind ? PROMO_KIND[c.kind] : "—"}</td>
+                    <td className="p-2">{int(c.orders)}</td>
+                    <td className="p-2">{int(c.buyers)}</td>
+                    <td className="p-2">{int(c.appFood)}</td>
+                    <td className="p-2">{int(c.appDelivery)}</td>
+                    <td className="p-2 font-bold text-red-600">{int(c.appTotal)}</td>
+                    <td className="p-2 text-gray-500">{int(c.storeTotal)}</td>
+                    <td className="p-2">{c.orders ? int(c.appTotal / c.orders) : "—"}</td>
+                  </tr>
+                ))}
+                <tr className="border-t-2 font-black bg-gray-50">
+                  <td className="p-2">المجموع</td>
+                  <td className="p-2 text-gray-400">—</td>
+                  <td className="p-2">{int(f.promoCodes.orders)}</td>
+                  <td className="p-2 text-gray-400">—</td>
+                  <td className="p-2">{int(f.promoCodes.appFood)}</td>
+                  <td className="p-2">{int(f.promoCodes.appDelivery)}</td>
+                  <td className="p-2 text-red-600">{int(f.promoCodes.total)}</td>
+                  <td className="p-2 text-gray-500">{int(f.promoCodes.storeTotal)}</td>
+                  <td className="p-2">{int(f.promoCodes.avgPerOrder)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+
         {o.regions.length > 0 && <DriverSupportByRegion regions={o.regions} pLabel={pLabel} />}
 
         <DriverSupportMonthly monthly={rep.monthly} periodKey={P.key} />
@@ -382,7 +445,7 @@ export default function BusinessReportPage() {
                 {[
                   ["Month", "الشهر"], ["Completed orders", "الطلبات المكتملة"], ["Unique buyers", "العملاء الفريدون"],
                   ["Food sales (DA)", "مبيعات الطعام (دج)"], ["Platform revenue (DA)", "إيرادات المنصة (دج)"],
-                  ["Marketing (DA)", "التسويق (دج)"], ["Partners (DA)", "حصة الشركاء (دج)"], ["Net profit (DA)", "صافي الربح (دج)"],
+                  ["Marketing (DA)", "التسويق (دج)"], ["Promo codes (DA)", "منها البرومو (دج)"], ["Partners (DA)", "حصة الشركاء (دج)"], ["Net profit (DA)", "صافي الربح (دج)"],
                 ].map(([en, ar]) => (
                   <th key={en} className="p-2 text-left whitespace-nowrap">{en}<div className="font-normal text-gray-400" dir="rtl">{ar}</div></th>
                 ))}
@@ -399,6 +462,7 @@ export default function BusinessReportPage() {
                   <td className="p-2" title={`تمويل الطلبات ${int(m.marketingOrders)} + حوافز السائقين ${int(m.driverIncentives)} + مكافآت وعمولات ${int(m.marketingRewards)} + تعويضات ${int(m.compensation)} + مُدخل ${int(m.marketingManual)}`}>
                     {int(m.marketing)}
                   </td>
+                  <td className="p-2">{int(m.promoSpend ?? 0)}</td>
                   <td className="p-2" title={(m.partnersBy ?? []).map((x) => x.scope === "app"
                     ? `${x.name} (مستثمر): ${x.pct}% × ربح التطبيق ${int(x.base)} = ${int(x.share)}`
                     : `${x.name}: ${x.pct}% × ربح ${x.ville} ${int(x.cityProfit ?? 0)} (إيرادات ${int(x.cityRevenue ?? 0)} − تمويل ودعم السائقين ${int(x.cityCosts ?? 0)}) = ${int(x.share)}`).join(" · ")}>
@@ -420,6 +484,7 @@ export default function BusinessReportPage() {
                   <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.foodSales, 0))}</td>
                   <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.platformRevenue, 0))}</td>
                   <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.marketing, 0))}</td>
+                  <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + (m.promoSpend ?? 0), 0))}</td>
                   <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + (m.partnersShare ?? 0), 0))}</td>
                   <td className="p-2">{int((rows as MonthRow[]).reduce((s, m) => s + m.netProfit, 0))}</td>
                 </tr>
