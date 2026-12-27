@@ -73,6 +73,7 @@ type Report = {
     uniqueBuyers: { period: number; monthlyAvg: number | null };
     repeatRate: { buyers: number; repeatBuyers: number; pct: number };
     retention30: { cohort: number; returned: number; pct: number };
+    newSignups?: { signups: number; anyOrder: number; ordered: number; pctOrdered: number; byDay: { day: string; signups: number; anyOrder: number; ordered: number }[] };
     activeStores: number;
     activeDrivers: number;
     regions: {
@@ -387,6 +388,39 @@ export default function BusinessReportPage() {
 
         <QTable title="Financial information" titleAr="البيانات المالية" rows={finRows} />
 
+        {o.newSignups && (
+          <div className="bg-white rounded-2xl border p-4 overflow-x-auto">
+            <h2 className="font-black text-gray-800 mb-1 flex justify-between">
+              <span>New sign-ups &amp; how many ordered ({pLabel})</span><span dir="rtl">زبائن جداد وشحال منهم طلبو</span>
+            </h2>
+            <p className="text-xs text-gray-500 mb-3" dir="rtl">
+              تسجّلو في الفترة: <b>{int(o.newSignups.signups)}</b> · دارو طلبية (أي حالة): <b>{int(o.newSignups.anyOrder)}</b> ·
+              طلبية توصّلت: <b className="text-red-600">{int(o.newSignups.ordered)}</b> ({o.newSignups.pctOrdered}%) — الطلبيات محسوبة في أي وقت من بعد التسجيل، بلا حدّ أيام كيما Meta
+            </p>
+            {o.newSignups.byDay.length > 0 && (
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-gray-600 border-b">
+                    {["النهار", "تسجّلو", "دارو طلبية", "توصّلت", "%"].map((h) => (
+                      <th key={h} className="p-2 text-right whitespace-nowrap" dir="rtl">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...o.newSignups.byDay].reverse().map((d) => (
+                    <tr key={d.day} className="border-t">
+                      <td className="p-2 font-bold">{d.day}</td>
+                      <td className="p-2">{int(d.signups)}</td>
+                      <td className="p-2">{int(d.anyOrder)}</td>
+                      <td className="p-2 font-bold text-red-600">{int(d.ordered)}</td>
+                      <td className="p-2">{d.signups ? Math.round((d.ordered * 1000) / d.signups) / 10 : 0}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
         {f.promoCodes && f.promoCodes.codes.length > 0 && (
           <div className="bg-white rounded-2xl border p-4 overflow-x-auto">
             <h2 className="font-black text-gray-800 mb-3 flex justify-between">
