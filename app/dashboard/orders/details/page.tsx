@@ -17,6 +17,7 @@ import Link from "next/link";
 import CompensationPanel, { type CompensableOrder } from "./components/CompensationPanel";
 import CampaignEditPanel, { type CampaignEditableOrder } from "./components/CampaignEditPanel";
 import RedeliveryPanel, { type RedeliverableOrder } from "./components/RedeliveryPanel";
+import OrderCorrectionPanel, { type CorrectableOrder } from "./components/OrderCorrectionPanel";
 
 function isValidObjectId(id: string) {
   return /^[0-9a-fA-F]{24}$/.test(id);
@@ -859,6 +860,11 @@ const OrderDetails = () => {
           {detailesOrders &&
             ["completed", "rejected", "Incompleted", "incompleted", "cancelled"].includes(detailesOrders.status) && (
               <div className="mt-4 space-y-2">
+                {/* تصحيح حالة بالغلط: مكمّلة ← ترجع للليفرور · ملغية ← مكمّلة (العمولة مرة وحدة) */}
+                <OrderCorrectionPanel
+                  order={detailesOrders as unknown as CorrectableOrder}
+                  onDone={() => reloadOrderData()}
+                />
                 {/* إرسال المنتج الناقص بدل المال (للطلبيات المكتملة فقط) — لا يجتمع مع التعويض */}
                 <RedeliveryPanel
                   order={detailesOrders as unknown as RedeliverableOrder}
