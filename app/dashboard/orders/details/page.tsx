@@ -18,6 +18,7 @@ import CompensationPanel, { type CompensableOrder } from "./components/Compensat
 import CampaignEditPanel, { type CampaignEditableOrder } from "./components/CampaignEditPanel";
 import RedeliveryPanel, { type RedeliverableOrder } from "./components/RedeliveryPanel";
 import OrderCorrectionPanel, { type CorrectableOrder } from "./components/OrderCorrectionPanel";
+import ClientHistoryBadge from "../components/ClientHistoryBadge";
 
 function isValidObjectId(id: string) {
   return /^[0-9a-fA-F]{24}$/.test(id);
@@ -179,6 +180,11 @@ const OrderDetails = () => {
             Ordered via Website • {detailesOrders?.listOrder?.length || 0}{" "}
             Products • Delivery with Bulek Eats
           </p>
+          {detailesOrders && (
+            <div className="mt-1">
+              <ClientHistoryBadge history={detailesOrders.clientHistory} appVersion={detailesOrders.appVersion} />
+            </div>
+          )}
         </div>
 
         {(superCancel || agentCancel || showUpdate) && (

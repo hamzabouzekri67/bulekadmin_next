@@ -1,4 +1,8 @@
 export type Order = {
+  /** نسخة تطبيق الزبون وقت الطلب (النسخ القديمة ما تبعتهاش) */
+  appVersion?: string;
+  /** سوابق الزبون وقت الطلب: طلبيات توصّلت / تلغات قبل هاذي */
+  clientHistory?: { completed?: number; cancelled?: number };
   id: string;
   _id: string;
   currency: string;

@@ -3,6 +3,7 @@ import { Order } from "@/app/types/Orders";
 import { FetchPendingOrders } from "./controller/pendingOrderController";
 import { processOrder } from "./api/HandleOrders";
 import { useRouter } from "next/navigation";
+import ClientHistoryBadge from "../components/ClientHistoryBadge";
 
 export default function Detailes() {
   const { newOrders, setNewOrders, user } = FetchPendingOrders();
@@ -104,6 +105,9 @@ export default function Detailes() {
                       <span className="bg-gray-100 text-gray-600 px-2 py-0.5 rounded-md font-bold text-[10px] uppercase">
                         ID: {order.TrackingId || "N/A"}
                       </span>
+                    </div>
+                    <div className="mt-1">
+                      <ClientHistoryBadge history={order.clientHistory} appVersion={order.appVersion} compact />
                     </div>
                   </div>
                 </div>
