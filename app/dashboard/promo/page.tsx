@@ -562,7 +562,7 @@ export default function PromoPage() {
             </label>
             <div className="block md:col-span-2">
               <span className="block text-xs font-semibold text-gray-500 mb-2">
-                يشمل · S'applique à
+                يشمل · S&apos;applique à
               </span>
               <div className="flex flex-wrap gap-2">
                 {(
