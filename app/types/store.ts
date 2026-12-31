@@ -31,6 +31,8 @@ export interface StoreData {
   typeAccount: string;
   typeEtabliss: string;
   isOpen: boolean;
+  /** غلق مؤقت: يتحل وحدو في هاد الوقت (ISO). null/غائب = بلا */
+  closedUntil?: string | null;
   isAppManagingOrders: boolean;
   feeDeliveryPrcent?: number;
   feedriver?: number;

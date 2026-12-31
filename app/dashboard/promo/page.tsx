@@ -102,6 +102,8 @@ export default function PromoPage() {
   const [cities, setCities] = useState<string[]>([]);
   const [regionCities, setRegionCities] = useState<{ ville: string; stores: number }[]>([]);
   const [usageLimitPerUser, setUsageLimitPerUser] = useState("1");
+  // نوع المحلات: الكل / المطاعم برك / السوبرماركت برك
+  const [storeScope, setStoreScope] = useState<"all" | "food" | "grocery">("all");
   const [fromTime, setFromTime] = useState("");
   const [toTime, setToTime] = useState("");
   const [daysOfWeek, setDaysOfWeek] = useState<number[]>([]);
@@ -245,6 +247,7 @@ export default function PromoPage() {
       isActive: "true",
       usageLimitPerUser: usageLimitPerUser || "1",
       cities: JSON.stringify(cities),
+      storeScope,
       lng: String(longitude),
       lat: String(latitude),
       center: JSON.stringify({
@@ -309,6 +312,7 @@ export default function PromoPage() {
     setAppShare(String(item.deliveryBearerRatio?.appShare ?? (item.deliveryBearer === "store" ? 0 : item.deliveryBearer === "both" ? 50 : 100)));
     setUsageLimitPerUser(String(item.usageLimitPerUser ?? 1));
     setCities(Array.isArray(item.cities) ? item.cities : []);
+    setStoreScope(item.storeScope === "food" || item.storeScope === "grocery" ? item.storeScope : "all");
     setFromTime(timeOf(item.timeSlot?.from));
     setToTime(timeOf(item.timeSlot?.to));
     setDaysOfWeek(item.timeSlot?.daysOfWeek ?? []);
@@ -556,6 +560,33 @@ export default function PromoPage() {
                 onChange={(event) => setUsageLimitPerUser(event.target.value)}
               />
             </label>
+            <div className="block md:col-span-2">
+              <span className="block text-xs font-semibold text-gray-500 mb-2">
+                يشمل · S'applique à
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ["all", "الكل · Tout"],
+                    ["food", "المطاعم فقط · Restaurants"],
+                    ["grocery", "السوبرماركت فقط · Supermarchés"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setStoreScope(value)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                      storeScope === value
+                        ? "bg-[#e91818] text-white border-[#e91818]"
+                        : "bg-gray-50 text-gray-600 border-gray-200"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
             {/* نصف القطر: تنحّى — الكود يبان حسب «مسافة ظهور المحلات» تاع كل مدينة */}
             {/* خط الطول/العرض: تنحّاو (ما يأثّروش على الحساب) — يتعمّرو وحدهم من «ربط بمتجر» ولا افتراضي قسنطينة */}
             <div className="block md:col-span-2">
@@ -749,7 +780,8 @@ export default function PromoPage() {
                     </div>
                     <p className="text-xs text-gray-500 flex items-center gap-1">
                       <MapPin size={12} />
-                      {(item.cities || []).join("، ") || "كل المدن"} · ينتهي{" "}
+                      {(item.cities || []).join("، ") || "كل المدن"}
+                      {item.storeScope === "food" ? " · المطاعم فقط" : item.storeScope === "grocery" ? " · السوبرماركت فقط" : ""} · ينتهي{" "}
                       {formatDate(item.dateFinish || item.expiringDate)}
                     </p>
                     <p className="text-xs text-gray-500">

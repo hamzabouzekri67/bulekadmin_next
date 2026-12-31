@@ -23,6 +23,7 @@ export interface PromoCodeItem {
   isActive: boolean;
   usageLimitPerUser: number;
   cities: string[];
+  storeScope?: "all" | "food" | "grocery";
   restaurantId?: string | null;
   center?: {
     type?: string;

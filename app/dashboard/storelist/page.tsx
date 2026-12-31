@@ -19,6 +19,7 @@ import {
   acceptedStoreSent,
   GetStoreList,
   handleOnlineStatus,
+  type CloseUntil,
   linkStoreCategories,
   updateStoreDetails,
 } from "./api/storeHandel";
@@ -79,6 +80,29 @@ export default function ListStore() {
   const [editTags, setEditTags] = useState<ChosenTag[]>([]);
   const [tagsDirty, setTagsDirty] = useState(false);
   const [pickerStore, setPickerStore] = useState<StoreData | null>(null);
+  // الغلق: «حتى وقتاش؟» (يتحل وحدو — bulek_backend service/store_reopen.ts)
+  const [closeStore, setCloseStore] = useState<StoreData | null>(null);
+  const setOpenState = async (v: StoreData, status: boolean, until: CloseUntil = "manual") => {
+    const data = await handleOnlineStatus(v, status, until);
+    if (data) {
+      setStoreData((prev) =>
+        prev.map((d) => (d._id === v._id ? { ...d, isOpen: data.isOpen, closedUntil: data.closedUntil } : d)),
+      );
+    }
+    return data;
+  };
+  const untilLabel = (iso?: string | null) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const today = new Date();
+    const tomorrow = new Date();
+    tomorrow.setDate(today.getDate() + 1);
+    const hm = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    if (d.toDateString() === today.toDateString()) return `اليوم ${hm}`;
+    if (d.toDateString() === tomorrow.toDateString()) return `غدا ${hm}`;
+    return `${d.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" })} ${hm}`;
+  };
   const [pickedCatg, setPickedCatg] = useState("");
   const [linking, setLinking] = useState(false);
 
@@ -578,19 +602,9 @@ export default function ListStore() {
                               className="sr-only peer"
                               checked={v.isOpen || false}
                               onChange={async () => {
-                                const data = await handleOnlineStatus(
-                                  v,
-                                  !v.isOpen,
-                                );
-                                if (data !== null) {
-                                  setStoreData((prev) =>
-                                    prev.map((d) =>
-                                      d._id === v._id
-                                        ? { ...d, isOpen: data }
-                                        : d,
-                                    ),
-                                  );
-                                }
+                                // الغلق ← نسقسيو «حتى وقتاش؟». الفتح ← مباشرة (ويلغي الغلق المؤقت)
+                                if (v.isOpen) setCloseStore(v);
+                                else await setOpenState(v, true);
                               }}
                             />
                             <div className="w-12 h-6 bg-gray-400 rounded-none peer peer-checked:after:translate-x-6 after:content-[''] after:absolute after:top-1 after:left-1 after:bg-white after:h-4 after:w-4 after:transition-all peer-checked:bg-red-600"></div>
@@ -598,6 +612,11 @@ export default function ListStore() {
                               {v.isOpen ? "Actif" : "Inactif"}
                             </span>
                           </label>
+                          {!v.isOpen && v.closedUntil && (
+                            <span className="ms-2 text-[10px] font-bold text-red-600 bg-red-50 px-2 py-0.5 rounded-full">
+                              يتحل {untilLabel(v.closedUntil)}
+                            </span>
+                          )}
                         </div>
                       ) : (
                         <div className="text-center text-[10px] font-bold text-gray-400 uppercase">
@@ -1162,6 +1181,55 @@ export default function ListStore() {
         </div>
       )}
 
+      {closeStore && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="bg-white w-full max-w-sm p-6" dir="rtl">
+            <h3 className="font-black text-lg text-black">
+              غلق {closeStore.nameEtabliss}
+            </h3>
+            <p className="text-xs text-gray-500 mt-1 mb-4">
+              حتى وقتاش؟ المحل يتحل وحدو في الوقت.
+            </p>
+            <div className="grid gap-2">
+              {(
+                [
+                  ["next_open", "حتى وقت الفتح الجاي (أوقات العمل)"],
+                  ["1h", "ساعة"],
+                  ["2h", "ساعتين"],
+                  ["4h", "4 ساعات"],
+                  ["manual", "حتى نحلّو بيدي"],
+                ] as const
+              ).map(([until, label]) => (
+                <button
+                  key={until}
+                  type="button"
+                  onClick={async () => {
+                    const s = closeStore;
+                    const data = await setOpenState(s, false, until);
+                    if (data) setCloseStore(null);
+                  }}
+                  className={`w-full text-right px-4 py-3 text-sm font-bold border ${
+                    until === "next_open"
+                      ? "bg-red-600 text-white border-red-600"
+                      : "bg-white text-gray-700 border-gray-200 hover:border-red-600"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex justify-end mt-4">
+              <button
+                type="button"
+                onClick={() => setCloseStore(null)}
+                className="px-4 py-2 text-xs font-bold text-gray-600"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {pickerStore && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="bg-white w-full max-w-md p-6" dir="rtl">

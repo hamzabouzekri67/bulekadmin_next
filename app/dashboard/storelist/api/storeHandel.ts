@@ -55,7 +55,14 @@ export async function GetStoreList(
   }
 }
 
-export async function handleOnlineStatus(v: StoreData, status: boolean) {
+export type CloseUntil = "next_open" | "1h" | "2h" | "4h" | "manual";
+
+/** يرجع { isOpen, closedUntil } ولا null */
+export async function handleOnlineStatus(
+  v: StoreData,
+  status: boolean,
+  until: CloseUntil = "manual",
+): Promise<{ isOpen: boolean; closedUntil: string | null } | null> {
   try {
     const url = `${API_URL}${UPDATE_STATUS_STORE}`;
 
@@ -68,16 +75,22 @@ export async function handleOnlineStatus(v: StoreData, status: boolean) {
         Authorization: `Bearer ${token}`,
       },
       credentials: "include",
-      body: JSON.stringify({ storeId: v._id, status: status }),
+      body: JSON.stringify({ storeId: v._id, status: status, until }),
     });
     if (res.ok) {
       const detailes = await res.json();
       if (detailes.result) {
-        return detailes.result.isOpen;
+        return {
+          isOpen: Boolean(detailes.result.isOpen),
+          closedUntil: detailes.result.closedUntil ?? null,
+        };
+      } else if (detailes.message === "no_working_hours") {
+        alert("هاد المحل ما عندوش أوقات عمل · اختار مدة ولا «حتى نحلّو بيدي»");
       } else {
         alert("verify connections");
       }
     }
+    return null;
 
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
   } catch (error) {
