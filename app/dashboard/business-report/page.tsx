@@ -24,6 +24,9 @@ type MonthRow = {
   promoSpend?: number;
   driverIncentives: number; compensation: number; operatingOpex: number;
   opex: number; opexEntered: boolean; netProfit: number;
+  /** لكل نوع: من القائمة المفصّلة ولا المكتوب باليد (ما يتجمعوش) */
+  opexSource?: Record<keyof MonthInputs, { source: "list" | "manual"; list: number; manual: number; ignoredManual: number }>;
+  clipped?: boolean;
   partnersShare: number; netProfitBeforePartners: number;
   cities?: CityRow[];
   partnersBy: (Partner & { share: number; base: number; cityRevenue?: number; cityCosts?: number; cityProfit?: number })[];
@@ -34,7 +37,7 @@ type CityRow = {
   ville: string; orders: number; foodSales: number; revenue: number; incentives: number; driverSupport: number; profit: number;
   partners: { name: string; pct: number; share: number }[];
 };
-type PeriodKey = "30d" | "1m" | "3m" | "6m" | "12m" | "60m" | "all";
+type PeriodKey = "30d" | "1m" | "3m" | "6m" | "12m" | "60m" | "all" | "custom";
 const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
   { key: "30d", label: "آخر 30 يوماً" },
   { key: "1m", label: "آخر شهر" },
@@ -43,7 +46,25 @@ const PERIOD_OPTIONS: { key: PeriodKey; label: string }[] = [
   { key: "12m", label: "سنة" },
   { key: "60m", label: "5 سنوات" },
   { key: "all", label: "منذ الإطلاق" },
+  { key: "custom", label: "من … حتى …" },
 ];
+
+/** مصروف مفصّل (web_backend business_expenses) */
+type Expense = {
+  id: string; day: string; label: string; category: keyof MonthInputs; amount: number;
+  currency: string; fxRate: number; amountDzd: number; note: string; voided: boolean;
+};
+const EXPENSE_CATS: { key: keyof MonthInputs; label: string }[] = [
+  { key: "salaries", label: "الأجور" },
+  { key: "servers", label: "السيرفرات" },
+  { key: "marketing", label: "تسويق مدفوع" },
+  { key: "other", label: "أخرى" },
+];
+const EXPENSE_ERR: Record<string, string> = {
+  BAD_DAY: "التاريخ ماشي صحيح", BAD_LABEL: "اكتب على واش", BAD_CATEGORY: "اختار النوع",
+  BAD_AMOUNT: "المبلغ لازم أكبر من 0", BAD_FX: "اكتب سعر الصرف", NOT_FOUND: "ما لقيناهش ولا ملغى من قبل",
+};
+const algiersToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Algiers" });
 type Profit = {
   months: string[]; platformRevenue: number;
   marketing: { orders: number; rewards: number; drivers: number; compensation: number; manual: number; total: number };
@@ -120,6 +141,11 @@ export default function BusinessReportPage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState("");
   const [period, setPeriod] = useState<PeriodKey>("30d");
+  // «من … حتى …» (يوم «حتى» داخل)، بتوقيت الجزائر
+  const [range, setRange] = useState({ from: "2026-12-23", to: algiersToday() });
+  const [expList, setExpList] = useState<Expense[]>([]);
+  const [expForm, setExpForm] = useState({ day: algiersToday(), label: "", category: "servers" as keyof MonthInputs, amount: "", currency: "DZD", fxRate: "", note: "" });
+  const [expMsg, setExpMsg] = useState("");
   // نسخة التقرير في Google Sheet (web_backend service/pnl_sheet.ts)
   const [sheetMonth, setSheetMonth] = useState("");
   const [sync, setSync] = useState<{ loading: boolean; ok?: boolean; msg: string; url?: string }>({ loading: false, msg: "" });
@@ -127,12 +153,45 @@ export default function BusinessReportPage() {
   const load = useCallback(async () => {
     setLoading(true);
     setErr("");
-    const res = await dashPost<Report>("/dash/businessReport", { period });
+    const res = await dashPost<Report>(
+      "/dash/businessReport",
+      period === "custom" ? { period, from: range.from, to: range.to } : { period },
+    );
     setLoading(false);
     if (!res?.status || !res.result) return setErr("فشل جلب التقرير (تأكد أن web_backend محدَّث وأنك سوبر أدمين)");
     setRep(res.result);
     setInp(res.result.inputs ?? {});
-  }, [period]);
+  }, [period, range.from, range.to]);
+
+  const loadExpenses = useCallback(async () => {
+    const res = await dashPost<Expense[]>("/dash/businessExpenses", { includeVoided: true });
+    if (res?.status && Array.isArray(res.result)) setExpList(res.result);
+  }, []);
+
+  useEffect(() => {
+    loadExpenses();
+  }, [loadExpenses]);
+
+  const addExpense = async () => {
+    setExpMsg("");
+    const res = await dashPost<Expense>("/dash/addBusinessExpense", {
+      ...expForm,
+      amount: Number(expForm.amount),
+      fxRate: expForm.currency === "DZD" ? 1 : Number(expForm.fxRate),
+    });
+    if (!res?.status) return setExpMsg(EXPENSE_ERR[(res as { code?: string } | null)?.code ?? ""] ?? "ما تزادش");
+    setExpForm((f) => ({ ...f, label: "", amount: "", note: "" }));
+    setExpMsg("تزاد ✅ — جارٍ إعادة الحساب");
+    await Promise.all([loadExpenses(), load()]);
+    setExpMsg("تزاد ✅");
+  };
+
+  const voidExpense = async (x: Expense) => {
+    if (!window.confirm(`تلغي «${x.label}» (${int(x.amountDzd)} دج)؟ يبقى في القائمة ملغى وما يتحسبش.`)) return;
+    const res = await dashPost("/dash/voidBusinessExpense", { id: x.id });
+    if (!res?.status) return setExpMsg(EXPENSE_ERR[(res as { code?: string } | null)?.code ?? ""] ?? "ما تلغاش");
+    await Promise.all([loadExpenses(), load()]);
+  };
 
   useEffect(() => {
     load();
@@ -178,7 +237,7 @@ export default function BusinessReportPage() {
   const pf = f.profit;
   const P = rep.period;
   const w = `${day(P.from)} → ${day(new Date(new Date(P.to).getTime() - 1).toISOString())}`;
-  const pLabel = PERIOD_OPTIONS.find((x) => x.key === P.key)?.label ?? P.key;
+  const pLabel = P.key === "custom" ? "من … حتى …" : PERIOD_OPTIONS.find((x) => x.key === P.key)?.label ?? P.key;
   const multiMonth = pf.months.length > 1;
   const monthsTxt = multiMonth ? `${pf.months[0]} → ${pf.months[pf.months.length - 1]} (${pf.months.length} شهراً)` : pf.months[0] ?? "—";
   const missingOpex = pf.missingOpexMonths.length > 0;
@@ -339,17 +398,26 @@ export default function BusinessReportPage() {
             {p.label}
           </button>
         ))}
+        {period === "custom" && (
+          <span className="flex items-center gap-1 text-sm">
+            <label className="text-xs font-bold text-gray-600">من</label>
+            <input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: e.target.value }))} className="border rounded-lg px-2 py-1" />
+            <label className="text-xs font-bold text-gray-600">حتى</label>
+            <input type="date" value={range.to} min={range.from} max={algiersToday()} onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: e.target.value }))} className="border rounded-lg px-2 py-1" />
+          </span>
+        )}
       </div>
       {err && <p dir="rtl" className="text-sm font-bold text-red-600 no-print">{err}</p>}
 
       <div id="biz-print" className="space-y-5">
         <div className="rounded-xl bg-white border px-4 py-2 text-sm" dir="rtl">
           <b>الفترة: {pLabel}</b> — {w} ({int(P.days)} يوماً)
-          {P.key !== "30d" && P.key !== "all" && " · أشهر كاملة"}
+          {P.key !== "30d" && P.key !== "all" && P.key !== "custom" && " · أشهر كاملة"}
+          {P.key === "custom" && " · الدخل والمصاريف المفصّلة بالتاريخ بالضبط · المصاريف المكتوبة باليد تتحسب على الشهر كامل"}
           {P.key === "30d" && ` · المصاريف والربح: آخر شهر كامل (${pf.months[0]})`}
           {P.key === "all" && " · يشمل الشهر الجاري"}
           <div className="text-[11px] text-gray-500">
-            حُسب في {new Date(rep.generatedAt).toLocaleString("fr-DZ", { timeZone: "Africa/Algiers" })} بتوقيت الجزائر · طلبات الطعام المكتملة فقط، دون المرتجعة
+            حُسب في {new Date(rep.generatedAt).toLocaleString("fr-DZ", { timeZone: "Africa/Algiers" })} بتوقيت الجزائر · طلبات الطعام المكتملة فقط، دون المرتجعة · كل طلبية في يوم وشهر الطلب (وقت الطلب، ماشي وقت الإكمال)
           </div>
         </div>
 
@@ -676,20 +744,124 @@ export default function BusinessReportPage() {
             <tbody>
               {rep.monthly.map(({ month: k }) => {
                 const m = { ...EMPTY_MONTH, ...(inp.months?.[k] ?? {}) };
+                const src = rep.monthly.find((r) => r.month === k)?.opexSource;
+                // نوع فيه مصاريف مفصّلة ← القائمة برك (المكتوب باليد ما يتحسبش)
+                const used = (f: keyof MonthInputs) => (src?.[f]?.source === "list" ? src[f].list : m[f]);
                 return (
                   <tr key={k} className="border-t">
                     <td className="p-2 font-bold whitespace-nowrap">{k}</td>
                     {(["salaries", "servers", "marketing", "other"] as const).map((f) => (
                       <td key={f} className="p-1">
-                        <input type="number" min={0} value={m[f] || ""} placeholder="0"
-                          onChange={(e) => setMonth(k, { [f]: Math.max(0, Number(e.target.value) || 0) })}
-                          className="w-full border rounded-lg px-2 py-1" />
+                        {src?.[f]?.source === "list" ? (
+                          <div className="px-2 py-1 rounded-lg bg-gray-50 border">
+                            <span className="font-bold">{int(src[f].list)}</span>{" "}
+                            <span className="text-[10px] text-gray-500">من القائمة</span>
+                            {src[f].ignoredManual > 0 && (
+                              <div className="text-[10px] text-amber-700">باليد {int(src[f].ignoredManual)} ما يتحسبش</div>
+                            )}
+                          </div>
+                        ) : (
+                          <input type="number" min={0} value={m[f] || ""} placeholder="0"
+                            onChange={(e) => setMonth(k, { [f]: Math.max(0, Number(e.target.value) || 0) })}
+                            className="w-full border rounded-lg px-2 py-1" />
+                        )}
                       </td>
                     ))}
-                    <td className="p-2 text-gray-600">{int(m.salaries + m.servers + m.marketing + m.other)}</td>
+                    <td className="p-2 text-gray-600">{int(used("salaries") + used("servers") + used("marketing") + used("other"))}</td>
                   </tr>
                 );
               })}
+            </tbody>
+          </table>
+          <p className="text-[11px] text-gray-500 mt-1">
+            نوع فيه مصاريف في القائمة تحت ← يتحسب من القائمة برك في ذاك الشهر، والمكتوب باليد لنفس النوع ما يتحسبش (باش ما يتحسبش زوج مرات).
+          </p>
+        </div>
+
+        <div className="overflow-x-auto">
+          <h3 className="text-sm font-black text-gray-700 mb-2">قائمة المصاريف (بالتاريخ)</h3>
+          {(() => {
+            // نفس الشهر ونفس النوع فيه مصروف في القائمة ← المكتوب باليد ما يتحسبش (opexSource.ignoredManual)
+            const ignored = rep.monthly.flatMap((m) =>
+              EXPENSE_CATS.filter((c) => (m.opexSource?.[c.key]?.ignoredManual ?? 0) > 0).map((c) => ({
+                month: m.month, cat: c.label, amount: m.opexSource![c.key].ignoredManual, list: m.opexSource![c.key].list,
+              })),
+            );
+            return (
+              <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <b>⚠️ تنبيه:</b> إذا كاين مصروف في القائمة من نفس النوع ونفس الشهر، المبلغ المكتوب باليد في «المصاريف الشهرية» ما يتحسبش.
+                {ignored.length > 0 ? (
+                  <ul className="mt-1 list-disc pr-5 space-y-0.5">
+                    {ignored.map((x) => (
+                      <li key={x.month + x.cat}>
+                        {x.month} · {x.cat}: باليد <b>{int(x.amount)} دج ما يتحسبش</b> — يتحسب من القائمة {int(x.list)} دج
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span> ضرك ما كاين حتى مبلغ باليد متجاهل.</span>
+                )}
+              </div>
+            );
+          })()}
+          <div className="flex flex-wrap items-end gap-2 mb-2 text-sm">
+            <label className="flex flex-col text-xs font-bold text-gray-600">التاريخ
+              <input type="date" value={expForm.day} max={algiersToday()} onChange={(e) => setExpForm({ ...expForm, day: e.target.value })} className="border rounded-lg px-2 py-1 font-normal text-sm" />
+            </label>
+            <label className="flex flex-col text-xs font-bold text-gray-600 flex-1 min-w-40">على واش
+              <input value={expForm.label} maxLength={120} onChange={(e) => setExpForm({ ...expForm, label: e.target.value })} placeholder="مثلاً: سيرفر، إعلان فيسبوك…" className="border rounded-lg px-2 py-1 font-normal text-sm" />
+            </label>
+            <label className="flex flex-col text-xs font-bold text-gray-600">النوع
+              <select value={expForm.category} onChange={(e) => setExpForm({ ...expForm, category: e.target.value as keyof MonthInputs })} className="border rounded-lg px-2 py-1 font-normal text-sm bg-white">
+                {EXPENSE_CATS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col text-xs font-bold text-gray-600">المبلغ
+              <input type="number" min={0} value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} className="w-28 border rounded-lg px-2 py-1 font-normal text-sm" />
+            </label>
+            <label className="flex flex-col text-xs font-bold text-gray-600">العملة
+              <select value={expForm.currency} onChange={(e) => setExpForm({ ...expForm, currency: e.target.value })} className="border rounded-lg px-2 py-1 font-normal text-sm bg-white">
+                {["DZD", "USD", "EUR"].map((c) => <option key={c}>{c}</option>)}
+              </select>
+            </label>
+            {expForm.currency !== "DZD" && (
+              <label className="flex flex-col text-xs font-bold text-gray-600">سعر الصرف (دج)
+                <input type="number" min={0} value={expForm.fxRate} onChange={(e) => setExpForm({ ...expForm, fxRate: e.target.value })} className="w-24 border rounded-lg px-2 py-1 font-normal text-sm" />
+              </label>
+            )}
+            <button onClick={addExpense} className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#e91818] text-white text-sm font-bold hover:bg-red-700">
+              <Plus size={14} /> زيد
+            </button>
+            {expMsg && <span className="text-xs font-bold text-gray-700">{expMsg}</span>}
+          </div>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-gray-500 text-xs">
+                {["التاريخ", "على واش", "النوع", "المبلغ", "بالدينار", ""].map((h, i) => <th key={i} className="p-2 text-right">{h}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {expList.length === 0 && (
+                <tr><td colSpan={6} className="p-2 text-gray-400">ما كاين حتى مصروف</td></tr>
+              )}
+              {expList.map((x) => (
+                <tr key={x.id} className={`border-t ${x.voided ? "text-gray-400 line-through" : ""}`}>
+                  <td className="p-2 whitespace-nowrap">{x.day}</td>
+                  <td className="p-2">{x.label}</td>
+                  <td className="p-2">{EXPENSE_CATS.find((c) => c.key === x.category)?.label ?? x.category}</td>
+                  <td className="p-2 whitespace-nowrap">{x.currency === "DZD" ? int(x.amount) : `${x.amount} ${x.currency} × ${x.fxRate}`}</td>
+                  <td className="p-2 font-bold">{int(x.amountDzd)}</td>
+                  <td className="p-2 no-print">
+                    {x.voided ? (
+                      <span className="text-[11px] no-underline">ملغى</span>
+                    ) : (
+                      <button onClick={() => voidExpense(x)} title="إلغاء (ما يتمسحش)" className="text-gray-500 hover:text-red-600">
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -853,7 +1025,7 @@ function DriverSupportMonthly({ monthly, periodKey }: { monthly: MonthRow[]; per
       </table>
       <p className="mt-2 text-[11px] text-gray-500">
         مرّر الفأرة على أي خانة لرؤية التفصيل (عدد الطلبات، Boost + بونص + تحديات، الدعم لكل طلب). مجموع كل شهر = «حوافز السائقين» في التسويق لنفس الشهر.
-        Boost والبونص حسب ولاية المحل وشهر إكمال الطلب، والتحديات حسب ولاية السائق وشهر الصرف.
+        Boost والبونص حسب ولاية المحل وشهر الطلب (وقت الطلب)، والتحديات حسب ولاية السائق وشهر الصرف.
       </p>
     </div>
   );
