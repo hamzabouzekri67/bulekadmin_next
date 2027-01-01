@@ -160,7 +160,8 @@ const OrderDetails = () => {
     orderStatus !== "pending" &&
     orderStatus !== "rejected" &&
     Boolean(detailesOrders?.driver);
-  const showUpdate = orderStatus !== "pending" && orderStatus !== "rejected";
+  // نفس السيرفر (updateOrder): المكمّلة والملغية تتصحّح بـ order_correction، ماشي هنا
+  const showUpdate = ["ready", "prepare", "delivery", "held"].includes(String(orderStatus ?? ""));
 
   // استخراج الأرقام الفرعية للمطعم إن وجدت
   const secondaryPhones = detailesOrders?.restaurantId.secondaryPhones;
@@ -1218,15 +1219,33 @@ function DriverSettlementBox({ order }: { order: Order | null | undefined }) {
     num(order.platformDiscountShareAmount) +
     num(order.campaignPlatformShare) +
     // diffPromoCode (إجمالي البرومو) لا يُعوَّض: حصة التطبيق appTotalpromo فقط
-    num(order.deliveryCost);
-  // + حصة المطعم من الكاش باك: بقيت مع السائق، تُسترجع من رصيده الأساسي
-  const driverDebt = num(order.totalFeePlatform) - appCredit + num(order.storeCashbackShareAmount);
+    num(order.deliveryCost) +
+    // نفس bulek_backend driver_handler.order.ts (dec_balance)
+    num(order.appOfferDiscount) +
+    num(order.stampPlatformShare) +
+    num(order.referralDeliveryDiscount);
+  // + حصة المطعم من الكاش باك ومساهمتو في الطابع: بقاو مع السائق، يتسترجعو من رصيده
+  const driverDebt =
+    num(order.totalFeePlatform) - appCredit + num(order.storeCashbackShareAmount) + num(order.stampContribution);
+  const cashFromClient = order.cashToCollect != null ? num(order.cashToCollect) : Math.max(0, collect - num(order.walletUsed));
   const driverGain = collect - payRestaurant - driverDebt;
 
   return (
     <div className="bg-sky-50 border border-sky-200 rounded p-2 my-2 space-y-1">
       <p className="font-semibold text-sky-800 text-xs uppercase tracking-wider">🛵 Règlement chauffeur</p>
       <MoneyRow label="Encaissé du client" value={collect} currency={cur} />
+      {num(order.appOfferDiscount) > 0 && (
+        <MoneyRow label="Offre de l'app (déjà déduite, payée par l'app)" value={num(order.appOfferDiscount)} currency={cur} tone="text-green-700" />
+      )}
+      {num(order.stampDiscount) > 0 && (
+        <MoneyRow label="Carte de fidélité (déjà déduite)" value={num(order.stampDiscount)} currency={cur} tone="text-green-700" />
+      )}
+      {num(order.referralDeliveryDiscount) > 0 && (
+        <MoneyRow label="Bon de parrainage livraison (déjà déduit, payé par l'app)" value={num(order.referralDeliveryDiscount)} currency={cur} tone="text-green-700" />
+      )}
+      <div dir="rtl" className="bg-white border border-sky-300 rounded px-2 py-1">
+        <MoneyRow label="الكاش اللي يخلصو الزبون" value={cashFromClient} currency={cur} bold />
+      </div>
       {/* محفظة الكاش باك: جزء دفعه الزبون من محفظته → يُضاف لمحفظة المستحقات للسائق */}
       {num(order.walletUsed) > 0 && (
         <div className="pl-3 space-y-0.5">

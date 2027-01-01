@@ -9,7 +9,14 @@ import {
 } from "@/app/types/Orders";
 import { Minus, Plus, ShoppingBag, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { UpdateOrder } from "./api/UpdateOrder";
+import {
+  UpdateOrder,
+  previewUpdateOrder,
+  EditPreview,
+  EditMoney,
+  AppOfferChoice,
+  UPDATE_ORDER_WARNINGS,
+} from "./api/UpdateOrder";
 import { useRouter } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -577,9 +584,78 @@ export interface FloatingCartProps {
   order: unknown | null;
 }
 
+/** القديم مقابل الجديد، محسوب من السيرفر */
+const PREVIEW_ROWS: { key: keyof EditMoney; label: string }[] = [
+  { key: "totalOrderPrice", label: "الماكلة" },
+  { key: "discountAmount", label: "تخفيض المحل" },
+  { key: "diffPromoCode", label: "الكود" },
+  { key: "diffDiscounted", label: "خصم الزبون" },
+  { key: "appOfferDiscount", label: "عرض التطبيق" },
+  { key: "stampDiscount", label: "جائزة الطوابع" },
+  { key: "referralDeliveryDiscount", label: "كوبون الدعوة" },
+  { key: "grandTotal", label: "المجموع" },
+  { key: "walletUsed", label: "من المحفظة" },
+  { key: "cashToCollect", label: "الكاش اللي يخلصو الزبون" },
+  { key: "restaurantNetAmount", label: "حق المطعم" },
+  { key: "totalFeePlatform", label: "حق Bulek" },
+];
+
+function EditPreviewBox({ before, after }: { before?: EditMoney; after?: EditMoney }) {
+  if (!before || !after) return null;
+  const b = before;
+  const a = after;
+  return (
+    <table className="w-full text-xs text-right" dir="rtl">
+      <thead>
+        <tr className="text-gray-500">
+          <th className="font-semibold py-1"></th>
+          <th className="font-semibold py-1">قبل</th>
+          <th className="font-semibold py-1">بعد</th>
+        </tr>
+      </thead>
+      <tbody>
+        {PREVIEW_ROWS.filter((r) => r.key === "grandTotal" || r.key === "cashToCollect" || b[r.key] || a[r.key]).map((r) => {
+          const changed = Math.round(b[r.key] ?? 0) !== Math.round(a[r.key] ?? 0);
+          const strong = r.key === "cashToCollect" || r.key === "grandTotal";
+          return (
+            <tr key={r.key} className={strong ? "font-black text-gray-900" : "text-gray-700"}>
+              <td className="py-0.5">{r.label}</td>
+              <td className="py-0.5">{Math.round(b[r.key] ?? 0).toLocaleString()}</td>
+              <td className={`py-0.5 ${changed ? "text-red-600 font-black" : ""}`}>
+                {Math.round(a[r.key] ?? 0).toLocaleString()}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 export function FloatingCart({ cartItems, order }: FloatingCartProps) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
+  const [preview, setPreview] = useState<EditPreview | null>(null);
+  const [choice, setChoice] = useState<AppOfferChoice | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // الأطباق تبدّلت ← المعاينة القديمة ما تصلحش
+  useEffect(() => {
+    setPreview(null);
+    setChoice(null);
+  }, [cartItems]);
+
+  const askPreview = async (c: AppOfferChoice | null = choice) => {
+    setBusy(true);
+    setChoice(c);
+    setPreview(await previewUpdateOrder(order as Order | null, cartItems, c));
+    setBusy(false);
+  };
+  const confirmUpdate = async () => {
+    setBusy(true);
+    await UpdateOrder({ order: order as Order | null, cartItems, router, appOfferChoice: choice });
+    setBusy(false);
+  };
 
   useEffect(() => {
     if (open) {
@@ -708,18 +784,61 @@ export function FloatingCart({ cartItems, order }: FloatingCartProps) {
                 </span>
               </div>
 
-              <button
-                onClick={() =>
-                  UpdateOrder({
-                    order: order as Order | null,
-                    cartItems,
-                    router,
-                  })
-                }
-                className="w-full bg-red-500 hover:bg-red-600 text-white py-3.5 rounded-xl font-black text-sm shadow-md transition-all active:scale-[0.98]"
-              >
-                تأكيد الطلب
-              </button>
+              {preview && (
+                <div className="bg-gray-50 border border-gray-200 rounded-xl p-2 space-y-1">
+                  <EditPreviewBox before={preview.before} after={preview.after} />
+                  {(preview.warnings ?? []).map((w) => (
+                    <p key={w} className="text-xs font-bold text-amber-700 text-right" dir="rtl">
+                      {UPDATE_ORDER_WARNINGS[w] ?? w}
+                    </p>
+                  ))}
+                  {preview.code === "APP_OFFER_MIN" && preview.choices && (
+                    <div className="grid grid-cols-2 gap-2 pt-1" dir="rtl">
+                      {(
+                        [
+                          ["keep", "خلي العرض بالحساب الجديد"],
+                          ["drop", "نحي العرض"],
+                        ] as [AppOfferChoice, string][]
+                      ).map(([c, label]) => (
+                        <button
+                          key={c}
+                          disabled={busy || Boolean(preview.choices?.[c].conflict)}
+                          onClick={() => askPreview(c)}
+                          className="border border-red-300 bg-white rounded-lg p-2 text-xs font-bold text-gray-800 hover:bg-red-50 disabled:opacity-50"
+                        >
+                          {label}
+                          <span className="block text-red-600 font-black mt-0.5">
+                            {Math.round(preview.choices?.[c].after.cashToCollect ?? 0).toLocaleString()} DZD كاش
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {!preview.ok && (
+                    <p className="text-xs font-bold text-red-600 text-right" dir="rtl">
+                      {preview.message}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {!preview?.ok ? (
+                <button
+                  disabled={busy}
+                  onClick={() => askPreview()}
+                  className="w-full bg-red-500 hover:bg-red-600 disabled:opacity-60 text-white py-3.5 rounded-xl font-black text-sm shadow-md transition-all active:scale-[0.98]"
+                >
+                  {busy ? "…" : "شوف المبلغ الجديد"}
+                </button>
+              ) : (
+                <button
+                  disabled={busy}
+                  onClick={confirmUpdate}
+                  className="w-full bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white py-3.5 rounded-xl font-black text-sm shadow-md transition-all active:scale-[0.98]"
+                >
+                  {busy ? "…" : `تأكيد: ${Math.round(preview.after?.cashToCollect ?? 0).toLocaleString()} DZD كاش`}
+                </button>
+              )}
             </div>
           </div>
         </div>

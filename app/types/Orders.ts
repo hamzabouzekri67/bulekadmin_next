@@ -86,6 +86,12 @@ export type Order = {
   totalAmount?: number;
   walletUsed?: number; // مدفوع من محفظة الزبون
   cashToCollect?: number; // ما قبضه السائق كاشاً
+  // تخفيضات يخلّصها التطبيق (تنقص من المجموع اللي يخلّصو الزبون)
+  appOfferDiscount?: number; // عرض التطبيق
+  stampDiscount?: number; // جائزة بطاقة الطوابع
+  stampPlatformShare?: number;
+  stampContribution?: number; // مساهمة المحل في الطابع
+  referralDeliveryDiscount?: number; // كوبون الدعوة على التوصيل
   cashbackEarned?: number; // كسبه الزبون عند التسليم (= app + store)
   appCashbackEarned?: number; // حصة التطبيق
   storeCashbackEarned?: number; // حصة المحل
